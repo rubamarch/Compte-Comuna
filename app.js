@@ -142,7 +142,7 @@ const tip = {
 };
 const moneyAxis = { grid: { color: () => css('--grid') }, border: { display: false }, ticks: { callback: v => fmt0(v), maxTicksLimit: 6 } };
 const catAxis = { grid: { display: false }, border: { display: false } };
-const barDs = (label, data, color) => ({ label, data, backgroundColor: color, borderRadius: 4, borderSkipped: 'start', maxBarThickness: 28, borderWidth: 0 });
+const barDs = (label, data, color) => ({ label, data, backgroundColor: color, borderRadius: 99, borderSkipped: false, maxBarThickness: 12, borderWidth: 0 });
 
 function legendHTML(items) { return `<div class="legend">${items.map(([n, c]) => `<span><i style="background:${c}"></i>${esc(n)}</span>`).join('')}</div>`; }
 
@@ -165,10 +165,29 @@ function catBarChart(id, rows) {
   if (!rows.length) { const el = document.getElementById(id); if (el) el.parentElement.innerHTML = '<div class="empty">Sense despeses en aquest període.</div>'; return; }
   return chart(id, {
     type: 'bar',
-    data: { labels: rows.map(r => r.name), datasets: [{ ...barDs('', rows.map(r => r.v), rows.map(r => r.color)), maxBarThickness: 18 }] },
+    data: { labels: rows.map(r => r.name), datasets: [{ ...barDs('', rows.map(r => r.v), rows.map(r => r.color)), maxBarThickness: 14 }] },
     options: { indexAxis: 'y', maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: tip },
       scales: { x: moneyAxis, y: catAxis } },
   });
+}
+
+function catListHTML(rows) {
+  if (!rows.length) return '<div class="empty">Sense despeses en aquest període.</div>';
+  const max = Math.max(...rows.map(r => r.v));
+  return `<div class="clist">${rows.map(r => `<div class="citem"><span class="ic" style="background:${r.color}">${esc(r.name.charAt(0).toUpperCase())}</span>
+    <div class="body"><div class="row"><span>${esc(r.name)}</span><span class="num">${fmt(r.v)}</span></div>
+    <div class="bar"><span style="width:${r.v / max * 100}%;background:${r.color}"></span></div></div></div>`).join('')}</div>`;
+}
+function moveListHTML(list, limit = 0) {
+  if (!list.length) return '<div class="empty">Encara no hi ha moviments.</div>';
+  const rows = limit ? list.slice(0, limit) : list;
+  return `<div class="mlist">${rows.map(t => {
+    const inc = t.kind === 'income', who = memById(t.member_id)?.name;
+    return `<div class="mitem" data-tx="${t.id}" role="button" tabindex="0"><span class="ic round" style="color:${inc ? 'var(--good)' : 'var(--text)'}">${inc ? '+' : '−'}</span>
+    <div class="body"><div class="t">${esc(t.description) || esc(catName(t.category_id))} ${t.is_fixed ? '<span class="tag">fix</span>' : ''}</div>
+    <div class="s">${esc(catName(t.category_id))}${who ? ' · ' + esc(who) : ''} · ${fmtDate(t.date)}</div></div>
+    <div class="amt" style="color:${inc ? 'var(--good)' : 'var(--text)'}">${inc ? '+' : '−'}${fmt(t.amount)}</div></div>`;
+  }).join('')}</div>${limit && list.length > limit ? `<p class="muted" style="margin:10px 0 0;font-size:13px">Mostrant ${limit} de ${list.length}</p>` : ''}`;
 }
 
 /* ---------- router ---------- */
@@ -182,7 +201,6 @@ function route() {
   routes[r]();
 }
 window.addEventListener('hashchange', route);
-let rt; matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { clearTimeout(rt); rt = setTimeout(route, 50); });
 
 /* ---------- shared rendering ---------- */
 function kpi(lbl, val, sub = '', cls = '') {
@@ -200,7 +218,7 @@ function txTable(list, { showCat = true, showMember = true, limit = 0 } = {}) {
   </tbody></table></div>${limit && list.length > limit ? `<p class="muted" style="margin:10px 0 0;font-size:13px">Mostrant ${limit} de ${list.length}</p>` : ''}`;
 }
 function bindTxClicks(root = $('#view')) {
-  $$('[data-tx]', root).forEach(tr => tr.addEventListener('click', () => openTx(S.tx.find(t => t.id == tr.dataset.tx))));
+  $$('[data-tx]', root).forEach(tr => { const go = () => openTx(S.tx.find(t => t.id == tr.dataset.tx)); tr.addEventListener('click', go); tr.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }); });
 }
 
 /* ---------- RESUM ---------- */
@@ -217,34 +235,45 @@ function viewResum() {
   const contrib = S.members.map(m => ({ m, v: sum(yt.filter(t => t.kind === 'income' && t.member_id === m.id), t => t.amount) }));
   const totC = sum(contrib, c => c.v);
 
+  const cm = new Date().getMonth();
+  const monthExp = isCur ? sum(monthTx(y, cm).filter(t => t.kind === 'expense'), t => t.amount) : 0;
+  const totBudget = sum(catsOf('expense'), c => c.budget);
   $('#view').innerHTML = `
-  <div class="page-head"><div><h2>Resum ${y}</h2><p class="muted">Visió general de la compte comuna</p></div></div>
-  <div class="grid kpis">
-    ${kpi(isCur ? 'Saldo actual' : 'Saldo a 31/12', fmt(bal), isCur ? 'avui' : '', bal < 0 ? 'neg' : '')}
-    ${kpi('Ingressos ' + y, fmt(inc), 'Mitjana ' + fmt0(inc / nm) + '/mes')}
-    ${kpi('Despeses ' + y, fmt(exp), 'Mitjana ' + fmt0(exp / nm) + '/mes')}
-    ${kpi('Estalvi ' + y, fmt(sav), inc ? 'Taxa d\'estalvi ' + pct(sav / inc) : '', sav < 0 ? 'neg' : sav > 0 ? 'pos' : '')}
+  <div class="hero-row">
+    <section class="hero">
+      <div class="top-l"><span>${isCur ? 'Saldo de la compte' : 'Saldo a 31/12/' + y}</span><small>Compte comuna</small></div>
+      <div><div class="big ${bal < 0 ? 'neg' : ''}">${fmt(bal)}</div>
+        <div class="big-sub">${sav >= 0 ? '+' : '−'}${fmt0(Math.abs(sav))} d'estalvi el ${y}</div></div>
+      <div class="chips">${contrib.map(c => `<span class="chip">${esc(c.m.name)} ${totC ? pct(c.v / totC) : '—'}</span>`).join('')}</div>
+    </section>
+    <div class="kpi-grid">
+      <div class="card kpi"><div class="lbl">Ingressos ${y}</div><div class="val" style="color:var(--income)">${fmt0(inc)}</div><div class="sub">${fmt0(inc / nm)}/mes</div></div>
+      <div class="card kpi"><div class="lbl">Despeses ${y}</div><div class="val" style="color:var(--expense)">${fmt0(exp)}</div><div class="sub">${fmt0(exp / nm)}/mes</div></div>
+      ${isCur
+        ? `<div class="card kpi"><div class="lbl" style="text-transform:capitalize">${MONTHS[cm]}</div><div class="val">${monthExp ? '−' : ''}${fmt0(monthExp)}</div><div class="sub">${totBudget ? pct(monthExp / totBudget) + ' del pressupost' : 'despeses del mes'}</div></div>`
+        : `<div class="card kpi"><div class="lbl">Estalvi ${y}</div><div class="val">${fmt0(sav)}</div><div class="sub">ingressos − despeses</div></div>`}
+      <div class="card kpi"><div class="lbl">Taxa d'estalvi</div><div class="val" style="color:var(--good)">${inc ? pct(sav / inc) : '—'}</div><div class="sub">de cada 100 € entrats</div></div>
+    </div>
   </div>
   <div class="grid cols2">
-    <div class="card"><h3>Ingressos i despeses per mes</h3>${legendHTML([['Ingressos', css('--income')], ['Despeses', css('--expense')]])}<div class="chart-box"><canvas id="cMonths"></canvas></div></div>
-    <div class="card"><h3>Despeses per categoria <small>${y}</small></h3><div class="chart-box tall"><canvas id="cCats"></canvas></div></div>
+    <div class="card"><h3>Flux mensual ${legendHTML([['Ingressos', css('--income')], ['Despeses', css('--expense')]]).replace('class="legend"', 'class="legend" style="margin:0;font-weight:500"')}</h3><div class="chart-box"><canvas id="cMonths"></canvas></div></div>
+    <div class="card"><h3>On van els diners <small>${y}</small></h3>${catListHTML(byCategory(yt.filter(t => t.kind === 'expense'), 7))}</div>
   </div>
   <div class="grid cols2">
     <div class="card"><h3>Evolució del saldo <small>a final de mes</small></h3><div class="chart-box sm"><canvas id="cBal"></canvas></div></div>
     <div class="card"><h3>Aportacions per persona <small>${y}</small></h3>
-      <div class="budget">${contrib.map(c => `<div class="brow"><div class="bl"><span class="pill"><span class="dot" style="background:${c.m.color}"></span>${esc(c.m.name)}</span><span class="num">${fmt(c.v)} <span class="muted">· ${totC ? pct(c.v / totC) : '—'}</span></span></div>
-      <div class="bar"><span style="width:${totC ? c.v / totC * 100 : 0}%;background:${c.m.color}"></span></div></div>`).join('')}</div>
+      <div class="clist">${contrib.map(c => `<div class="citem"><span class="ic" style="background:${c.m.color}">${esc(c.m.name.charAt(0).toUpperCase())}</span><div class="body"><div class="row"><span>${esc(c.m.name)}</span><span class="num">${fmt(c.v)} <span class="muted">· ${totC ? pct(c.v / totC) : '—'}</span></span></div>
+      <div class="bar"><span style="width:${totC ? c.v / totC * 100 : 0}%;background:${c.m.color}"></span></div></div></div>`).join('')}</div>
       ${contrib.length === 2 && totC ? `<p class="muted" style="font-size:13px;margin:14px 0 0">Diferència: ${fmt(Math.abs(contrib[0].v - contrib[1].v))} ${contrib[0].v !== contrib[1].v ? 'més de ' + esc((contrib[0].v > contrib[1].v ? contrib[0] : contrib[1]).m.name) : ''}</p>` : ''}
     </div>
   </div>
-  <div class="card"><h3>Últims moviments <a href="#/mes" style="font-size:13px;font-weight:500">Veure mes a mes →</a></h3>${txTable(S.tx, { limit: 10 })}</div>`;
+  <div class="card"><h3>Últims moviments <a href="#/mes" style="font-size:13px;font-weight:600">Veure mes a mes →</a></h3>${moveListHTML(S.tx, 8)}</div>`;
 
   chart('cMonths', { type: 'bar', data: { labels: MSHORT, datasets: [barDs('Ingressos', mi, css('--income')), barDs('Despeses', me, css('--expense'))] },
     options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, tooltip: tip }, scales: { y: moneyAxis, x: catAxis } } });
-  catBarChart('cCats', byCategory(yt.filter(t => t.kind === 'expense')));
   const upto = isCur ? new Date().getMonth() + 1 : 12;
   const bals = MSHORT.map((_, m) => m < upto ? balanceAt(lastDay(y, m)) : null);
-  chart('cBal', { type: 'line', data: { labels: MSHORT, datasets: [{ label: 'Saldo', data: bals, borderColor: css('--primary'), backgroundColor: css('--primary'), borderWidth: 2, pointRadius: 3, pointHoverRadius: 6, tension: .25 }] },
+  chart('cBal', { type: 'line', data: { labels: MSHORT, datasets: [{ label: 'Saldo', data: bals, borderColor: css('--primary'), backgroundColor: css('--primary'), borderWidth: 2.5, pointRadius: 3, pointHoverRadius: 6, tension: .25 }] },
     options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, tooltip: tip }, scales: { y: moneyAxis, x: catAxis } } });
   bindTxClicks();
 }
@@ -297,7 +326,7 @@ function viewList(kind) {
   if (isExp) {
     const fx = Array(12).fill(0), vr = Array(12).fill(0);
     list.forEach(t => (t.is_fixed ? fx : vr)[Number(t.date.slice(5, 7)) - 1] += t.amount);
-    const c1 = css('--expense'), c2 = '#f2a600';
+    const c1 = css('--expense'), c2 = css('--variable');
     $('#lg').innerHTML = legendHTML([['Fixes', c1], ['Variables', c2]]);
     chart('cMon', { type: 'bar', data: { labels: MSHORT, datasets: [{ ...barDs('Fixes', fx, c1), borderSkipped: false, borderRadius: 0 }, { ...barDs('Variables', vr, c2) }] },
       options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, tooltip: tip },
@@ -376,8 +405,8 @@ function viewMes() {
       <div class="card"><h3>Fixes vs variables</h3>
         <div style="display:flex;gap:24px;margin-bottom:10px"><div><div class="muted" style="font-size:13px">Fixes</div><div class="num" style="font-size:20px;font-weight:600">${fmt(tf)}</div></div>
         <div><div class="muted" style="font-size:13px">Variables</div><div class="num" style="font-size:20px;font-weight:600">${fmt(te - tf)}</div></div></div>
-        <div class="bar" style="height:12px;display:flex;gap:2px;background:transparent">${te ? `<span style="width:${tf / te * 100}%;background:${css('--expense')}"></span><span style="width:${(te - tf) / te * 100}%;background:#f2a600"></span>` : '<span style="width:100%;background:var(--surface-2)"></span>'}</div>
-        ${legendHTML([['Fixes ' + (te ? pct(tf / te) : ''), css('--expense')], ['Variables ' + (te ? pct((te - tf) / te) : ''), '#f2a600']]).replace('class="legend"', 'class="legend" style="margin:10px 0 0"')}
+        <div class="bar" style="height:12px;display:flex;gap:2px;background:transparent">${te ? `<span style="width:${tf / te * 100}%;background:${css('--expense')}"></span><span style="width:${(te - tf) / te * 100}%;background:${css('--variable')}"></span>` : '<span style="width:100%;background:var(--surface-2)"></span>'}</div>
+        ${legendHTML([['Fixes ' + (te ? pct(tf / te) : ''), css('--expense')], ['Variables ' + (te ? pct((te - tf) / te) : ''), css('--variable')]]).replace('class="legend"', 'class="legend" style="margin:10px 0 0"')}
         ${fixed.length ? `<details style="margin-top:10px"><summary class="muted" style="cursor:pointer;font-size:13px">Veure despeses fixes (${fixed.length})</summary>${txTable(fixed, { showMember: false })}</details>` : ''}
       </div>
       <div class="card"><h3>Aportacions del mes</h3><div class="budget">${contrib.map(c => `<div class="brow"><div class="bl"><span class="pill"><span class="dot" style="background:${c.m.color}"></span>${esc(c.m.name)}</span><span class="num">${fmt(c.v)}</span></div>
@@ -386,7 +415,7 @@ function viewMes() {
   </div>
   <div class="grid cols2e">
     <div class="card"><h3>Despeses per categoria</h3><div class="chart-box"><canvas id="cMC"></canvas></div></div>
-    <div class="card"><h3>Moviments del mes <small>${mt.length}</small></h3><div style="max-height:320px;overflow:auto">${txTable(mt, { showMember: false })}</div></div>
+    <div class="card"><h3>Moviments del mes <small>${mt.length}</small></h3><div style="max-height:360px;overflow:auto">${moveListHTML(mt)}</div></div>
   </div>
   <div class="card" style="margin-bottom:16px"><h3>Resum anual ${y} <small>clica un mes per veure'l</small></h3><div class="table-wrap"><table>
     <thead><tr><th>Mes</th><th class="r">Ingressos</th><th class="r">Despeses</th><th class="r">Estalvi</th><th class="r hide-sm">Saldo final</th></tr></thead><tbody>
@@ -680,7 +709,6 @@ function viewConfig() {
     </div>
     <div class="grid" style="gap:16px;align-content:start">
       <div class="card"><h3>Còpia de seguretat</h3><p class="muted" style="font-size:13px;margin:-4px 0 10px">Descarrega tots els moviments en un fitxer Excel.</p><button class="btn" id="exportX">Descarregar Excel</button></div>
-      <div class="card"><h3>Aparença</h3><div class="seg" id="themeSeg">${[['auto', 'Automàtic'], ['light', 'Clar'], ['dark', 'Fosc']].map(([k, n]) => `<button data-t="${k}" class="${(localTheme() || 'auto') === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
     </div>
   </div>`;
 
@@ -706,7 +734,7 @@ function viewConfig() {
   });
   const addCat = async (kind, inputId) => {
     const name = $(inputId).value.trim(); if (!name) return;
-    const palette = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+    const palette = ['#60a5fa', '#34d399', '#f59e0b', '#f472b6', '#a78bfa', '#fb7185', '#22d3ee', '#facc15'];
     const { data, error } = await sb.from('categories').insert({ name, kind, color: palette[catsOf(kind).length % 8], sort: 100 + catsOf(kind).length }).select().single();
     if (error) return fail(error);
     S.cats.push(data); route();
@@ -788,17 +816,7 @@ function viewConfig() {
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Moviments');
     XLSX.writeFile(wb, `compte-comuna-${todayISO()}.xlsx`);
   };
-  // theme
-  $$('#themeSeg button').forEach(b => b.onclick = () => { setTheme(b.dataset.t); route(); });
 }
-
-/* ---------- theme ---------- */
-function localTheme() { try { return localStorage.getItem('cc-theme'); } catch { return null; } }
-function setTheme(t) {
-  try { t === 'auto' ? localStorage.removeItem('cc-theme') : localStorage.setItem('cc-theme', t); } catch {}
-  if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = t;
-}
-setTheme(localTheme() || 'auto');
 
 sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') showLogin(); });
 boot();
