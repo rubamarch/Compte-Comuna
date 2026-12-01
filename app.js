@@ -41,7 +41,7 @@ const S = {
   user: null, me: null,
   members: [], cats: [], rules: [], settings: { opening_balance: 0, opening_date: '2026-01-01' }, tx: [],
   year: new Date().getFullYear(), month: new Date().getMonth(),
-  f: { despeses: { m: null, q: '' }, ingressos: { m: null, q: '' } },
+  f: { despeses: { m: 'all', c: 'all', p: 'all', q: '' }, ingressos: { m: 'all', c: 'all', p: 'all', q: '' } },
 };
 const catById = id => S.cats.find(c => c.id === id);
 const memById = id => S.members.find(m => m.id === id);
@@ -191,11 +191,10 @@ function moveListHTML(list, limit = 0) {
 }
 
 /* ---------- router ---------- */
-const routes = { resum: viewResum, despeses: () => viewList('expense'), ingressos: () => viewList('income'), importar: viewImport, config: viewConfig };
+const routes = { resum: viewResum, despeses: () => viewList('expense'), ingressos: () => viewList('income'), mes: viewMes, importar: viewImport, config: viewConfig };
 function current() { return (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'resum'; }
 function route() {
   if (!S.user) return;
-  if (current() === 'mes') { S.f.despeses.m = String(S.month); location.replace('#/despeses'); return; }
   const r = routes[current()] ? current() : 'resum';
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.r === r));
   destroyCharts();
@@ -268,14 +267,7 @@ function viewResum() {
       ${contrib.length === 2 && totC ? `<p class="muted" style="font-size:13px;margin:14px 0 0">Diferència: ${fmt(Math.abs(contrib[0].v - contrib[1].v))} ${contrib[0].v !== contrib[1].v ? 'més de ' + esc((contrib[0].v > contrib[1].v ? contrib[0] : contrib[1]).m.name) : ''}</p>` : ''}
     </div>
   </div>
-  <div class="grid cols2">
-    <div class="card"><h3>Estalvi per mes ${legendHTML([['Estalvi', css('--good')], ['Pèrdua', css('--bad')]]).replace('class="legend"', 'class="legend" style="margin:0;font-weight:500"')}</h3><div class="chart-box" style="height:400px"><canvas id="cSav"></canvas></div></div>
-    <div class="card"><h3>Resum anual <small>clica un mes</small></h3><div class="table-wrap"><table style="font-size:13px">
-      <thead><tr><th>Mes</th><th class="r">Ingressos</th><th class="r">Despeses</th><th class="r">Estalvi</th></tr></thead><tbody>
-      ${MONTHS.map((n, i) => ({ n, i, a: mi[i], b: me[i] })).filter(r => r.a || r.b).map(r => `<tr class="click" data-gomonth="${r.i}"><td style="text-transform:capitalize">${r.n}</td><td class="r">${fmt0(r.a)}</td><td class="r">${fmt0(r.b)}</td><td class="r ${r.a - r.b < 0 ? 'neg' : 'pos'}">${fmt0(r.a - r.b)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Sense dades</td></tr>'}
-      </tbody></table></div></div>
-  </div>
-  <div class="card"><h3>Últims moviments <a href="#/despeses" style="font-size:13px;font-weight:600">Veure totes les despeses →</a></h3>${moveListHTML(S.tx, 8)}</div>`;
+  <div class="card"><h3>Últims moviments <a href="#/mes" style="font-size:13px;font-weight:600">Veure mes a mes →</a></h3>${moveListHTML(S.tx, 8)}</div>`;
 
   chart('cMonths', { type: 'bar', data: { labels: MSHORT, datasets: [barDs('Ingressos', mi, css('--income')), barDs('Despeses', me, css('--expense'))] },
     options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, tooltip: tip }, scales: { y: moneyAxis, x: catAxis } } });
@@ -283,46 +275,165 @@ function viewResum() {
   const bals = MSHORT.map((_, m) => m < upto ? balanceAt(lastDay(y, m)) : null);
   chart('cBal', { type: 'line', data: { labels: MSHORT, datasets: [{ label: 'Saldo', data: bals, borderColor: css('--primary'), backgroundColor: css('--primary'), borderWidth: 2.5, pointRadius: 3, pointHoverRadius: 6, tension: .25 }] },
     options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, tooltip: tip }, scales: { y: moneyAxis, x: catAxis } } });
-  const upto2 = isCur ? new Date().getMonth() + 1 : 12;
-  const savs = MSHORT.map((_, i) => i < upto2 ? Math.round((mi[i] - me[i]) * 100) / 100 : null);
-  chart('cSav', { type: 'bar', data: { labels: MSHORT, datasets: [{ ...barDs('Estalvi', savs, savs.map(v => v < 0 ? css('--bad') : css('--good'))), maxBarThickness: 16 }] },
-    options: { maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: tip }, scales: { y: moneyAxis, x: catAxis } } });
-  $$('[data-gomonth]').forEach(tr => tr.onclick = () => { S.f.despeses.m = tr.dataset.gomonth; location.hash = '#/despeses'; });
   bindTxClicks();
 }
 
-/* ---------- DESPESES / INGRESSOS: moviments del mes ---------- */
+/* ---------- DESPESES / INGRESSOS ---------- */
 function viewList(kind) {
   const key = kind === 'expense' ? 'despeses' : 'ingressos';
-  const F = S.f[key], isExp = kind === 'expense';
-  if (F.m === 'all' || F.m == null) F.m = String(S.year === new Date().getFullYear() ? new Date().getMonth() : 11);
-  const y = S.year, m = Number(F.m);
-  let list = monthTx(y, m).filter(t => t.kind === kind);
-  if (F.q) { const q = norm(F.q); list = list.filter(t => norm(t.description + ' ' + (t.notes || '') + ' ' + catName(t.category_id)).includes(q)); }
+  const F = S.f[key], y = S.year;
+  const isExp = kind === 'expense';
+  let list = yearTx(y).filter(t => t.kind === kind);
+  const all = list;
+  if (F.m !== 'all') list = list.filter(t => Number(t.date.slice(5, 7)) - 1 === Number(F.m));
+  if (F.c !== 'all') list = list.filter(t => String(t.category_id ?? 'none') === F.c);
+  if (F.p !== 'all') list = list.filter(t => String(t.member_id ?? 'none') === F.p);
+  if (F.q) { const q = norm(F.q); list = list.filter(t => norm(t.description + ' ' + (t.notes || '')).includes(q)); }
+
   const total = sum(list, t => t.amount);
-  const perMember = !isExp ? S.members.map(mm => `${esc(mm.name)} <strong class="num">${fmt(sum(list.filter(t => t.member_id === mm.id), t => t.amount))}</strong>`).join(' · ') : '';
+  const nm = F.m === 'all' ? Math.max(monthsElapsed(y), 1) : 1;
+  const fixed = sum(list.filter(t => t.is_fixed), t => t.amount);
+  const periodLbl = F.m === 'all' ? y : MONTHS[F.m] + ' ' + y;
+
+  // monthly series
+  const monthly = Array(12).fill(0); list.forEach(t => monthly[Number(t.date.slice(5, 7)) - 1] += t.amount);
+  const memberKPIs = S.members.map(m => [m, sum(list.filter(t => t.member_id === m.id), t => t.amount)]);
 
   $('#view').innerHTML = `
-  <div class="page-head"><h2>${isExp ? 'Despeses' : 'Ingressos'}</h2>
-    <div class="month-nav"><button class="btn" id="mPrev" aria-label="Mes anterior">‹</button>
-      <strong>${MONTHS[m]} ${y}</strong>
-      <button class="btn" id="mNext" aria-label="Mes següent">›</button></div></div>
-  <div class="card month-total">
-    <div><div class="muted">Total ${isExp ? 'despeses' : 'ingressos'} · ${list.length} moviments</div>
-      <div class="big" style="color:var(${isExp ? '--expense' : '--income'})">${fmt(total)}</div>
-      ${perMember ? `<div class="muted" style="margin-top:4px">${perMember}</div>` : ''}</div>
-    <button class="btn primary" id="addHere">+ Afegir ${isExp ? 'despesa' : 'ingrés'}</button>
+  <div class="page-head"><div><h2>${isExp ? 'Despeses' : 'Ingressos'}</h2><p class="muted">${isExp ? 'Tot el que surt de la compte comuna' : 'Aportacions i altres entrades'}</p></div>
+    <button class="btn primary" id="addHere">+ Afegir ${isExp ? 'despesa' : 'ingrés'}</button></div>
+  <div class="filters">
+    <select id="fM"><option value="all">Tot l'any ${y}</option>${MONTHS.map((n, i) => `<option value="${i}" ${String(i) === String(F.m) ? 'selected' : ''}>${n[0].toUpperCase() + n.slice(1)}</option>`).join('')}</select>
+    <select id="fC"><option value="all">Totes les categories</option>${catsOf(kind).map(c => `<option value="${c.id}" ${String(c.id) === F.c ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="none" ${F.c === 'none' ? 'selected' : ''}>Sense categoria</option></select>
+    <select id="fP"><option value="all">Totes les persones</option>${S.members.map(m => `<option value="${m.id}" ${String(m.id) === F.p ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}<option value="none" ${F.p === 'none' ? 'selected' : ''}>Sense persona</option></select>
+    <input type="search" id="fQ" placeholder="Cercar descripció…" value="${esc(F.q)}">
   </div>
-  <div class="card">
-    <input type="search" id="fQ" placeholder="Cercar…" value="${esc(F.q)}" style="margin-bottom:8px">
-    ${list.length ? moveListHTML(list) : `<div class="empty">No hi ha ${isExp ? 'despeses' : 'ingressos'} aquest mes.</div>`}
-  </div>`;
+  <div class="grid kpis">
+    ${kpi('Total · ' + periodLbl, fmt(total), list.length + ' moviments')}
+    ${F.m === 'all' ? kpi('Mitjana mensual', fmt(total / nm), `sobre ${nm} ${nm === 1 ? 'mes' : 'mesos'}`) : kpi('% de l\'any', all.length ? pct(total / sum(all, t => t.amount)) : '—', 'del total ' + y)}
+    ${isExp
+      ? kpi('Fixes', fmt(fixed), total ? pct(fixed / total) + ' del total' : '') + kpi('Variables', fmt(total - fixed), total ? pct((total - fixed) / total) + ' del total' : '')
+      : memberKPIs.slice(0, 2).map(([m, v]) => kpi(esc(m.name), fmt(v), total ? pct(v / total) + ' del total' : '')).join('')}
+  </div>
+  <div class="grid cols2e">
+    <div class="card"><h3>Per categoria <small>${periodLbl}</small></h3><div class="chart-box"><canvas id="cCat"></canvas></div></div>
+    <div class="card"><h3>${isExp ? 'Per mes · fixes i variables' : 'Aportacions per mes i persona'} <small>${y}</small></h3>
+      <div id="lg"></div><div class="chart-box"><canvas id="cMon"></canvas></div></div>
+  </div>
+  <div class="card"><h3>Moviments <small>${list.length} · ${fmt(total)}</small></h3>${txTable(list, { showMember: !isExp || S.tx.some(t => t.kind === 'expense' && t.member_id) })}</div>`;
 
-  const go = d => { let mm = m + d, yy = y; if (mm < 0) { mm = 11; yy--; } else if (mm > 11) { mm = 0; yy++; } S.year = yy; F.m = String(mm); fillYears(); route(); };
-  $('#mPrev').onclick = () => go(-1);
-  $('#mNext').onclick = () => go(1);
+  catBarChart('cCat', byCategory(list));
+  if (isExp) {
+    const fx = Array(12).fill(0), vr = Array(12).fill(0);
+    list.forEach(t => (t.is_fixed ? fx : vr)[Number(t.date.slice(5, 7)) - 1] += t.amount);
+    const c1 = css('--expense'), c2 = css('--variable');
+    $('#lg').innerHTML = legendHTML([['Fixes', c1], ['Variables', c2]]);
+    chart('cMon', { type: 'bar', data: { labels: MSHORT, datasets: [{ ...barDs('Fixes', fx, c1), borderSkipped: false, borderRadius: 0 }, { ...barDs('Variables', vr, c2) }] },
+      options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, tooltip: tip },
+        scales: { y: { ...moneyAxis, stacked: true }, x: { ...catAxis, stacked: true } } } });
+  } else {
+    const ds = S.members.map(m => barDs(m.name, MSHORT.map((_, i) => sum(list.filter(t => t.member_id === m.id && Number(t.date.slice(5, 7)) - 1 === i), t => t.amount)), m.color));
+    const other = MSHORT.map((_, i) => sum(list.filter(t => !t.member_id && Number(t.date.slice(5, 7)) - 1 === i), t => t.amount));
+    if (other.some(v => v)) ds.push(barDs('Altres', other, '#999999'));
+    $('#lg').innerHTML = legendHTML(ds.map(d => [d.label, d.backgroundColor]));
+    chart('cMon', { type: 'bar', data: { labels: MSHORT, datasets: ds },
+      options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, tooltip: tip }, scales: { y: moneyAxis, x: catAxis } } });
+  }
+
+  const upd = () => route();
+  $('#fM').onchange = e => { F.m = e.target.value; upd(); };
+  $('#fC').onchange = e => { F.c = e.target.value; upd(); };
+  $('#fP').onchange = e => { F.p = e.target.value; upd(); };
+  let qt; $('#fQ').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; upd(); setTimeout(() => { const i = $('#fQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 350); };
   $('#addHere').onclick = () => openTx(null, kind);
-  let qt; $('#fQ').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; route(); setTimeout(() => { const i = $('#fQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 300); };
+  bindTxClicks();
+}
+
+/* ---------- MES A MES ---------- */
+function viewMes() {
+  const y = S.year, m = S.month;
+  const mt = monthTx(y, m);
+  const inc = mt.filter(t => t.kind === 'income'), exp = mt.filter(t => t.kind === 'expense');
+  const ti = sum(inc, t => t.amount), te = sum(exp, t => t.amount), sav = ti - te;
+  const prevEnd = m === 0 ? `${y - 1}-12-31` : lastDay(y, m - 1);
+  const b0 = balanceAt(prevEnd), b1 = balanceAt(lastDay(y, m));
+  const fixed = exp.filter(t => t.is_fixed), tf = sum(fixed, t => t.amount);
+
+  // budgets
+  const spentBy = new Map(); exp.forEach(t => spentBy.set(t.category_id, (spentBy.get(t.category_id) || 0) + t.amount));
+  const bRows = catsOf('expense').filter(c => c.budget || spentBy.get(c.id)).map(c => ({ c, spent: spentBy.get(c.id) || 0, budget: Number(c.budget) || 0 }))
+    .sort((a, b) => (b.budget ? b.spent / b.budget : -1) - (a.budget ? a.spent / a.budget : -1) || b.spent - a.spent);
+  const totBudget = sum(catsOf('expense'), c => c.budget);
+  const contrib = S.members.map(mm => ({ m: mm, v: sum(inc.filter(t => t.member_id === mm.id), t => t.amount) }));
+
+  // previous month comparison
+  const pm = m === 0 ? monthTx(y - 1, 11) : monthTx(y, m - 1);
+  const pe = sum(pm.filter(t => t.kind === 'expense'), t => t.amount);
+  const diff = te - pe;
+
+  // annual table
+  const annual = MONTHS.map((n, i) => {
+    const t = monthTx(y, i); const a = sum(t.filter(x => x.kind === 'income'), x => x.amount), b = sum(t.filter(x => x.kind === 'expense'), x => x.amount);
+    return { i, n, a, b, s: a - b, bal: balanceAt(lastDay(y, i)), has: t.length > 0 };
+  });
+  const eCats = catsOf('expense');
+  const catMonth = eCats.map(c => ({ c, v: MONTHS.map((_, i) => sum(monthTx(y, i).filter(t => t.kind === 'expense' && t.category_id === c.id), t => t.amount)) })).filter(r => r.v.some(Boolean));
+  const unc = MONTHS.map((_, i) => sum(monthTx(y, i).filter(t => t.kind === 'expense' && !catById(t.category_id)), t => t.amount));
+  if (unc.some(Boolean)) catMonth.push({ c: { name: 'Sense categoria', color: '#999999' }, v: unc });
+  const maxCell = Math.max(1, ...catMonth.flatMap(r => r.v));
+
+  $('#view').innerHTML = `
+  <div class="page-head"><div><h2>Mes a mes</h2><p class="muted">Tot el detall del mes</p></div>
+    <div class="month-nav"><button class="btn" id="mPrev" aria-label="Mes anterior">‹</button><strong>${MONTHS[m]} ${y}</strong><button class="btn" id="mNext" aria-label="Mes següent">›</button></div></div>
+  <div class="grid kpis">
+    ${kpi('Ingressos', fmt(ti), inc.length + ' moviments')}
+    ${kpi('Despeses', fmt(te), pm.length ? `${diff >= 0 ? '▲' : '▼'} ${fmt(Math.abs(diff))} vs mes anterior` : exp.length + ' moviments')}
+    ${kpi('Estalvi', fmt(sav), ti ? 'Taxa d\'estalvi ' + pct(sav / ti) : '', sav < 0 ? 'neg' : sav > 0 ? 'pos' : '')}
+    ${kpi('Saldo final', fmt(b1), 'Inici de mes: ' + fmt(b0), b1 < 0 ? 'neg' : '')}
+  </div>
+  <div class="grid cols2e">
+    <div class="card"><h3>Pressupost per categoria <small>${totBudget ? fmt(te) + ' de ' + fmt(totBudget) : '<a href="#/config">Definir pressupostos</a>'}</small></h3>
+      ${bRows.length ? `<div class="budget">${bRows.map(r => {
+        const p = r.budget ? r.spent / r.budget : 0, over = r.budget && r.spent > r.budget;
+        return `<div class="brow"><div class="bl"><span class="pill"><span class="dot" style="background:${r.c.color}"></span>${esc(r.c.name)}</span>
+        <span class="num ${over ? 'over' : ''}">${over ? '⚠ ' : ''}${fmt(r.spent)}${r.budget ? ` <span class="muted">/ ${fmt0(r.budget)}</span>` : ''}</span></div>
+        <div class="bar"><span style="width:${r.budget ? Math.min(p, 1) * 100 : 100}%;background:${over ? css('--bad') : r.budget ? r.c.color : css('--border')}"></span></div>
+        ${over ? `<div class="over" style="font-size:12px;margin-top:3px">T'has passat ${fmt(r.spent - r.budget)}</div>` : r.budget ? `<div class="muted" style="font-size:12px;margin-top:3px">Queden ${fmt(r.budget - r.spent)}</div>` : ''}</div>`;
+      }).join('')}</div>` : '<div class="empty">Sense despeses aquest mes.</div>'}
+    </div>
+    <div class="grid" style="gap:16px;align-content:start">
+      <div class="card"><h3>Fixes vs variables</h3>
+        <div style="display:flex;gap:24px;margin-bottom:10px"><div><div class="muted" style="font-size:13px">Fixes</div><div class="num" style="font-size:20px;font-weight:600">${fmt(tf)}</div></div>
+        <div><div class="muted" style="font-size:13px">Variables</div><div class="num" style="font-size:20px;font-weight:600">${fmt(te - tf)}</div></div></div>
+        <div class="bar" style="height:12px;display:flex;gap:2px;background:transparent">${te ? `<span style="width:${tf / te * 100}%;background:${css('--expense')}"></span><span style="width:${(te - tf) / te * 100}%;background:${css('--variable')}"></span>` : '<span style="width:100%;background:var(--surface-2)"></span>'}</div>
+        ${legendHTML([['Fixes ' + (te ? pct(tf / te) : ''), css('--expense')], ['Variables ' + (te ? pct((te - tf) / te) : ''), css('--variable')]]).replace('class="legend"', 'class="legend" style="margin:10px 0 0"')}
+        ${fixed.length ? `<details style="margin-top:10px"><summary class="muted" style="cursor:pointer;font-size:13px">Veure despeses fixes (${fixed.length})</summary>${txTable(fixed, { showMember: false })}</details>` : ''}
+      </div>
+      <div class="card"><h3>Aportacions del mes</h3><div class="budget">${contrib.map(c => `<div class="brow"><div class="bl"><span class="pill"><span class="dot" style="background:${c.m.color}"></span>${esc(c.m.name)}</span><span class="num">${fmt(c.v)}</span></div>
+        <div class="bar"><span style="width:${ti ? c.v / ti * 100 : 0}%;background:${c.m.color}"></span></div></div>`).join('')}</div></div>
+    </div>
+  </div>
+  <div class="grid cols2e">
+    <div class="card"><h3>Despeses per categoria</h3><div class="chart-box"><canvas id="cMC"></canvas></div></div>
+    <div class="card"><h3>Moviments del mes <small>${mt.length}</small></h3><div style="max-height:360px;overflow:auto">${moveListHTML(mt)}</div></div>
+  </div>
+  <div class="card" style="margin-bottom:16px"><h3>Resum anual ${y} <small>clica un mes per veure'l</small></h3><div class="table-wrap"><table>
+    <thead><tr><th>Mes</th><th class="r">Ingressos</th><th class="r">Despeses</th><th class="r">Estalvi</th><th class="r hide-sm">Saldo final</th></tr></thead><tbody>
+    ${annual.map(r => `<tr class="click" data-m="${r.i}" style="${r.i === m ? 'background:var(--surface-2)' : ''}"><td style="text-transform:capitalize">${r.n}</td>
+      <td class="r">${r.has ? fmt(r.a) : '<span class="muted">—</span>'}</td><td class="r">${r.has ? fmt(r.b) : '<span class="muted">—</span>'}</td>
+      <td class="r ${r.s < 0 ? 'neg' : r.s > 0 ? 'pos' : ''}">${r.has ? fmt(r.s) : '<span class="muted">—</span>'}</td><td class="r hide-sm">${r.has ? fmt(r.bal) : '<span class="muted">—</span>'}</td></tr>`).join('')}
+    </tbody><tfoot><tr><td>Total</td><td class="r">${fmt(sum(annual, r => r.a))}</td><td class="r">${fmt(sum(annual, r => r.b))}</td><td class="r">${fmt(sum(annual, r => r.s))}</td><td class="hide-sm"></td></tr></tfoot></table></div></div>
+  <div class="card"><h3>Despeses per categoria i mes <small>${y}</small></h3>${catMonth.length ? `<div class="table-wrap"><table style="font-size:13px">
+    <thead><tr><th>Categoria</th>${MSHORT.map(n => `<th class="r">${n}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>
+    ${catMonth.map(r => `<tr><td><span class="pill"><span class="dot" style="background:${r.c.color}"></span>${esc(r.c.name)}</span></td>
+      ${r.v.map(v => `<td class="r" style="${v ? `background:color-mix(in srgb, var(--primary) ${Math.round(6 + v / maxCell * 30)}%, transparent)` : ''}">${v ? fmt0(v) : '<span class="muted">·</span>'}</td>`).join('')}
+      <td class="r"><strong>${fmt0(sum(r.v))}</strong></td></tr>`).join('')}
+    </tbody></table></div>` : '<div class="empty">Sense dades.</div>'}</div>`;
+
+  catBarChart('cMC', byCategory(exp));
+  $('#mPrev').onclick = () => { if (S.month === 0) { S.month = 11; S.year--; fillYears(); } else S.month--; route(); };
+  $('#mNext').onclick = () => { if (S.month === 11) { S.month = 0; S.year++; fillYears(); } else S.month++; route(); };
+  $$('[data-m]').forEach(tr => tr.onclick = () => { S.month = Number(tr.dataset.m); route(); scrollTo({ top: 0, behavior: 'smooth' }); });
   bindTxClicks();
 }
 
