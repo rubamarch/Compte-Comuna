@@ -41,7 +41,7 @@ const S = {
   user: null, me: null,
   members: [], cats: [], rules: [], settings: { opening_balance: 0, opening_date: '2026-01-01' }, tx: [],
   year: new Date().getFullYear(), month: new Date().getMonth(),
-  f: { despeses: { m: 'all', c: 'all', p: 'all', q: '' }, ingressos: { m: 'all', c: 'all', p: 'all', q: '' } },
+  f: { despeses: { m: null, q: '' }, ingressos: { m: null, q: '' } },
 };
 const catById = id => S.cats.find(c => c.id === id);
 const memById = id => S.members.find(m => m.id === id);
@@ -291,208 +291,38 @@ function viewResum() {
   bindTxClicks();
 }
 
-/* ---------- DESPESES / INGRESSOS (any o mes) ---------- */
-const mIdx = t => Number(t.date.slice(5, 7)) - 1;
-const amt = t => t.amount;
-function donutBlock(id, rows) {
-  // rows: [{name, v, color}]
-  if (!rows.length || !sum(rows, r => r.v)) return '<div class="empty">Sense dades en aquest període.</div>';
-  const tot = sum(rows, r => r.v);
-  return `<div class="donut-wrap"><div class="chart-box donut"><canvas id="${id}"></canvas><div class="donut-c"><span class="muted">Total</span><strong>${fmt0(tot)}</strong></div></div>
-    <div class="dlegend">${rows.map(r => `<div><span class="dot" style="background:${r.color}"></span><span class="n">${esc(r.name)}</span><span class="num">${pct(r.v / tot)}</span></div>`).join('')}</div></div>`;
-}
-function donutChart(id, rows) {
-  if (!document.getElementById(id)) return;
-  chart(id, { type: 'doughnut', data: { labels: rows.map(r => r.name), datasets: [{ data: rows.map(r => r.v), backgroundColor: rows.map(r => r.color), borderColor: css('--surface'), borderWidth: 3, hoverOffset: 6 }] },
-    options: { maintainAspectRatio: false, cutout: '70%', plugins: { legend: { display: false },
-      tooltip: { ...tip, callbacks: { label: ctx => ` ${ctx.label}: ${fmt(ctx.parsed)} · ${pct(ctx.parsed / sum(ctx.dataset.data))}` } } } } });
-}
-function lineChart(id, labels, datasets, xTicks = 12) {
-  chart(id, { type: 'line', data: { labels, datasets: datasets.map(d => ({ borderWidth: 2.5, pointRadius: 0, pointHoverRadius: 5, tension: .25, backgroundColor: d.borderColor, spanGaps: false, ...d })) },
-    options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, tooltip: tip },
-      scales: { y: { ...moneyAxis, beginAtZero: true }, x: { ...catAxis, ticks: { maxTicksLimit: xTicks, autoSkip: true } } } } });
-}
-function cumulDaily(list, y, m, stopToday) {
-  const days = new Date(y, m + 1, 0).getDate(), per = Array(days).fill(0);
-  list.forEach(t => per[Number(t.date.slice(8, 10)) - 1] += t.amount);
-  const now = new Date(), lastD = stopToday && y === now.getFullYear() && m === now.getMonth() ? now.getDate() : days;
-  let acc = 0; return per.map((v, i) => { acc += v; return i < lastD ? Math.round(acc * 100) / 100 : null; });
-}
-function heatTableHTML(rowsIn) {
-  const rows = rowsIn.filter(r => r.v.some(Boolean));
-  if (!rows.length) return '<div class="empty">Sense dades.</div>';
-  const max = Math.max(1, ...rows.flatMap(r => r.v));
-  return `<div class="table-wrap"><table style="font-size:13px"><thead><tr><th>${rowsIn.label || 'Categoria'}</th>${MSHORT.map(n => `<th class="r">${n}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>
-    ${rows.map(r => `<tr><td><span class="pill"><span class="dot" style="background:${r.color}"></span>${esc(r.name)}</span></td>
-      ${r.v.map((v, i) => `<td class="r click" data-gom="${i}" style="${v ? `background:color-mix(in srgb, ${r.color} ${Math.round(8 + v / max * 42)}%, transparent)` : ''}">${v ? fmt0(v) : '<span class="muted">·</span>'}</td>`).join('')}
-      <td class="r"><strong>${fmt0(sum(r.v))}</strong></td></tr>`).join('')}
-    </tbody></table></div>`;
-}
-
+/* ---------- DESPESES / INGRESSOS: moviments del mes ---------- */
 function viewList(kind) {
   const key = kind === 'expense' ? 'despeses' : 'ingressos';
-  const F = S.f[key], y = S.year, isExp = kind === 'expense';
-  const isMonth = F.m !== 'all', m = Number(F.m);
-  const filt = l => {
-    if (F.c !== 'all') l = l.filter(t => String(t.category_id ?? 'none') === F.c);
-    if (F.p !== 'all') l = l.filter(t => String(t.member_id ?? 'none') === F.p);
-    if (F.q) { const q = norm(F.q); l = l.filter(t => norm(t.description + ' ' + (t.notes || '')).includes(q)); }
-    return l;
-  };
-  const ofKind = l => l.filter(t => t.kind === kind);
-  const yearL = filt(ofKind(yearTx(y)));
-  const list = isMonth ? yearL.filter(t => mIdx(t) === m) : yearL;
-  const total = sum(list, amt);
-  const pY = m === 0 ? y - 1 : y, pM = m === 0 ? 11 : m - 1;
-  const prevL = isMonth ? filt(ofKind(monthTx(pY, pM))) : [];
-  const prevTot = sum(prevL, amt);
-  const fixed = sum(list.filter(t => t.is_fixed), amt);
-  const nm = Math.max(monthsElapsed(y), 1);
-  const periodLbl = isMonth ? MONTHS[m] + ' ' + y : String(y);
-  const members = S.members.map(mm => ({ m: mm, v: sum(list.filter(t => t.member_id === mm.id), amt) }));
-  const cats = byCategory(list, isExp ? 8 : 6);
-  const accent = css(isExp ? '--expense' : '--income');
-
-  // ---- KPIs
-  let k = [];
-  if (isMonth) {
-    const d = total - prevTot;
-    k.push(kpi('Total · ' + MONTHS[m], fmt(total), list.length + ' moviments'));
-    k.push(kpi('Vs ' + MONTHS[pM], prevL.length ? `${d > 0 ? '▲' : d < 0 ? '▼' : ''} ${fmt(Math.abs(d))}` : '—', prevL.length ? `${MONTHS[pM]}: ${fmt(prevTot)}` : 'sense dades del mes anterior'));
-    if (isExp) {
-      const tb = sum(catsOf('expense'), c => c.budget);
-      k.push(kpi('Pressupost', tb ? fmt(tb - total) : '—', tb ? (total > tb ? '⚠ passat de ' + fmt(total - tb) : 'queden de ' + fmt0(tb)) : '<a href="#/config">Definir pressupostos</a>', tb && total > tb ? 'neg' : ''));
-      k.push(kpi('Fixes / variables', `${fmt0(fixed)} · ${fmt0(total - fixed)}`, total ? pct(fixed / total) + ' són fixes' : ''));
-    } else members.slice(0, 2).forEach(c => k.push(kpi(esc(c.m.name), fmt(c.v), total ? pct(c.v / total) + ' del mes' : '')));
-  } else {
-    k.push(kpi('Total ' + y, fmt(total), list.length + ' moviments'));
-    k.push(kpi('Mitjana mensual', fmt(total / nm), `sobre ${nm} ${nm === 1 ? 'mes' : 'mesos'}`));
-    if (isExp) {
-      k.push(kpi('Fixes', fmt(fixed), total ? pct(fixed / total) + ' del total' : ''));
-      k.push(kpi('Variables', fmt(total - fixed), total ? pct((total - fixed) / total) + ' del total' : ''));
-    } else members.slice(0, 2).forEach(c => k.push(kpi(esc(c.m.name), fmt(c.v), total ? pct(c.v / total) + ' del total' : '')));
-  }
-
-  // ---- body by mode
-  let body = '';
-  if (isMonth && isExp) {
-    const spentBy = new Map(); list.forEach(t => spentBy.set(t.category_id, (spentBy.get(t.category_id) || 0) + t.amount));
-    const bRows = catsOf('expense').filter(c => c.budget || spentBy.get(c.id)).map(c => ({ c, spent: spentBy.get(c.id) || 0, budget: Number(c.budget) || 0 }))
-      .sort((a, b) => (b.budget ? b.spent / b.budget : -1) - (a.budget ? a.spent / a.budget : -1) || b.spent - a.spent);
-    body = `
-    <div class="grid cols2e">
-      <div class="card"><h3>Pressupost per categoria <small>${MONTHS[m]}</small></h3>
-        ${bRows.length ? `<div class="clist">${bRows.map(r => { const over = r.budget && r.spent > r.budget;
-          return `<div class="citem"><span class="ic" style="background:${r.c.color}">${esc(r.c.name.charAt(0))}</span><div class="body">
-          <div class="row"><span>${esc(r.c.name)}</span><span class="num ${over ? 'over' : ''}">${over ? '⚠ ' : ''}${fmt(r.spent)}${r.budget ? ` <span class="muted">/ ${fmt0(r.budget)}</span>` : ''}</span></div>
-          <div class="bar"><span style="width:${r.budget ? Math.min(r.spent / r.budget, 1) * 100 : 100}%;background:${over ? css('--bad') : r.budget ? r.c.color : css('--surface-3')}"></span></div>
-          ${over ? `<div class="over" style="font-size:12px;margin-top:4px">T'has passat ${fmt(r.spent - r.budget)}</div>` : r.budget ? `<div class="muted" style="font-size:12px;margin-top:4px">Queden ${fmt(r.budget - r.spent)}</div>` : ''}</div></div>`; }).join('')}</div>`
-          : '<div class="empty">Sense despeses aquest mes.</div>'}</div>
-      <div class="card"><h3>Despesa acumulada <small>dia a dia</small></h3>${legendHTML([[MONTHS[m], accent], [MONTHS[pM], css('--text-2')]])}<div class="chart-box"><canvas id="cDaily"></canvas></div></div>
-    </div>
-    <div class="grid cols2e">
-      <div class="card"><h3>Per categoria</h3>${donutBlock('cPie', cats)}</div>
-      <div class="card"><h3>Fixes vs variables</h3>${donutBlock('cFix', total ? [{ name: 'Fixes', v: fixed, color: css('--expense') }, { name: 'Variables', v: total - fixed, color: css('--variable') }] : [])}</div>
-    </div>`;
-  } else if (isMonth) {
-    body = `
-    <div class="grid cols2e">
-      <div class="card"><h3>Aportacions del mes</h3><div class="clist">${members.map(c => `<div class="citem"><span class="ic" style="background:${c.m.color}">${esc(c.m.name.charAt(0).toUpperCase())}</span><div class="body"><div class="row"><span>${esc(c.m.name)}</span><span class="num">${fmt(c.v)}</span></div>
-        <div class="bar"><span style="width:${total ? c.v / total * 100 : 0}%;background:${c.m.color}"></span></div></div></div>`).join('')}</div></div>
-      <div class="card"><h3>Ingressos acumulats <small>dia a dia</small></h3>${legendHTML([[MONTHS[m], accent], [MONTHS[pM], css('--text-2')]])}<div class="chart-box"><canvas id="cDaily"></canvas></div></div>
-    </div>
-    <div class="grid cols2e"><div class="card"><h3>Per categoria</h3>${donutBlock('cPie', cats)}</div>
-      <div class="card"><h3>Per persona</h3>${donutBlock('cFix', members.filter(c => c.v).map(c => ({ name: c.m.name, v: c.v, color: c.m.color })))}</div></div>`;
-  } else if (isExp) {
-    const top = byCategory(list, 50).filter(r => r.id !== 'altres').slice(0, 4);
-    body = `
-    <div class="grid cols2e">
-      <div class="card"><h3>Per mes · fixes i variables</h3>${legendHTML([['Fixes', css('--expense')], ['Variables', css('--variable')]])}<div class="chart-box"><canvas id="cMon"></canvas></div></div>
-      <div class="card"><h3>Repartiment <small>${y}</small></h3>${donutBlock('cPie', cats)}</div>
-    </div>
-    <div class="grid cols2e">
-      <div class="card"><h3>Evolució de les categories principals</h3>${legendHTML(top.map(r => [r.name, r.color]))}<div class="chart-box"><canvas id="cTrend"></canvas></div></div>
-      <div class="card"><h3>Per categoria <small>${y}</small></h3><div class="chart-box"><canvas id="cCat"></canvas></div></div>
-    </div>
-    <div class="card" style="margin-bottom:18px"><h3>Categoria × mes <small>clica un mes per veure'l</small></h3>${heatTableHTML(catsOf('expense').map(c => ({ name: c.name, color: c.color, v: MONTHS.map((_, i) => sum(list.filter(t => t.category_id === c.id && mIdx(t) === i), amt)) }))
-      .concat([{ name: 'Sense categoria', color: '#64748b', v: MONTHS.map((_, i) => sum(list.filter(t => !catById(t.category_id) && mIdx(t) === i), amt)) }]))}</div>`;
-    S._top = top;
-  } else {
-    body = `
-    <div class="grid cols2e">
-      <div class="card"><h3>Aportacions per mes</h3><div id="lg"></div><div class="chart-box"><canvas id="cMon"></canvas></div></div>
-      <div class="card"><h3>Aportació acumulada <small>${y}</small></h3>${legendHTML(S.members.map(mm => [mm.name, mm.color]))}<div class="chart-box"><canvas id="cCum"></canvas></div></div>
-    </div>
-    <div class="grid cols2e">
-      <div class="card"><h3>Per categoria <small>${y}</small></h3>${donutBlock('cPie', cats)}</div>
-      <div class="card"><h3>Per persona <small>${y}</small></h3>${donutBlock('cFix', members.filter(c => c.v).map(c => ({ name: c.m.name, v: c.v, color: c.m.color })))}</div>
-    </div>`;
-  }
+  const F = S.f[key], isExp = kind === 'expense';
+  if (F.m === 'all' || F.m == null) F.m = String(S.year === new Date().getFullYear() ? new Date().getMonth() : 11);
+  const y = S.year, m = Number(F.m);
+  let list = monthTx(y, m).filter(t => t.kind === kind);
+  if (F.q) { const q = norm(F.q); list = list.filter(t => norm(t.description + ' ' + (t.notes || '') + ' ' + catName(t.category_id)).includes(q)); }
+  const total = sum(list, t => t.amount);
+  const perMember = !isExp ? S.members.map(mm => `${esc(mm.name)} <strong class="num">${fmt(sum(list.filter(t => t.member_id === mm.id), t => t.amount))}</strong>`).join(' · ') : '';
 
   $('#view').innerHTML = `
-  <div class="page-head"><div><h2>${isExp ? 'Despeses' : 'Ingressos'}</h2><p class="muted">${isExp ? 'Tot el que surt de la compte comuna' : 'Aportacions i altres entrades'}</p></div>
+  <div class="page-head"><h2>${isExp ? 'Despeses' : 'Ingressos'}</h2>
     <div class="month-nav"><button class="btn" id="mPrev" aria-label="Mes anterior">‹</button>
-      <select id="fM" aria-label="Període"><option value="all">Tot l'any ${y}</option>${MONTHS.map((n, i) => `<option value="${i}" ${String(i) === String(F.m) ? 'selected' : ''}>${n[0].toUpperCase() + n.slice(1)} ${y}</option>`).join('')}</select>
-      <button class="btn" id="mNext" aria-label="Mes següent">›</button>
-      <button class="btn primary" id="addHere">+ ${isExp ? 'Despesa' : 'Ingrés'}</button></div></div>
-  <div class="filters">
-    <select id="fC"><option value="all">Totes les categories</option>${catsOf(kind).map(c => `<option value="${c.id}" ${String(c.id) === F.c ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="none" ${F.c === 'none' ? 'selected' : ''}>Sense categoria</option></select>
-    <select id="fP"><option value="all">Totes les persones</option>${S.members.map(mm => `<option value="${mm.id}" ${String(mm.id) === F.p ? 'selected' : ''}>${esc(mm.name)}</option>`).join('')}<option value="none" ${F.p === 'none' ? 'selected' : ''}>Sense persona</option></select>
-    <input type="search" id="fQ" placeholder="Cercar descripció…" value="${esc(F.q)}">
+      <strong>${MONTHS[m]} ${y}</strong>
+      <button class="btn" id="mNext" aria-label="Mes següent">›</button></div></div>
+  <div class="card month-total">
+    <div><div class="muted">Total ${isExp ? 'despeses' : 'ingressos'} · ${list.length} moviments</div>
+      <div class="big" style="color:var(${isExp ? '--expense' : '--income'})">${fmt(total)}</div>
+      ${perMember ? `<div class="muted" style="margin-top:4px">${perMember}</div>` : ''}</div>
+    <button class="btn primary" id="addHere">+ Afegir ${isExp ? 'despesa' : 'ingrés'}</button>
   </div>
-  <div class="grid kpis">${k.join('')}</div>
-  ${body}
-  <div class="card"><h3>Moviments <small>${periodLbl} · ${list.length} · ${fmt(total)}</small></h3>${moveListHTML(list, F.all ? 0 : 25)}
-    ${list.length > 25 ? `<div class="actions" style="margin-top:10px;justify-content:center"><button class="btn" id="showAll">${F.all ? 'Mostrar-ne menys' : `Veure'ls tots (${list.length})`}</button></div>` : ''}</div>`;
+  <div class="card">
+    <input type="search" id="fQ" placeholder="Cercar…" value="${esc(F.q)}" style="margin-bottom:8px">
+    ${list.length ? moveListHTML(list) : `<div class="empty">No hi ha ${isExp ? 'despeses' : 'ingressos'} aquest mes.</div>`}
+  </div>`;
 
-  // ---- charts
-  donutChart('cPie', cats);
-  if (isMonth) {
-    const cur = cumulDaily(list, y, m, true), prev = cumulDaily(prevL, pY, pM, false);
-    const n = Math.max(cur.length, prev.length);
-    lineChart('cDaily', Array.from({ length: n }, (_, i) => String(i + 1)), [
-      { label: MONTHS[pM], data: prev, borderColor: css('--text-2'), borderDash: [5, 4], borderWidth: 2 },
-      { label: MONTHS[m], data: cur, borderColor: accent }], 8);
-    donutChart('cFix', isExp ? (total ? [{ name: 'Fixes', v: fixed, color: css('--expense') }, { name: 'Variables', v: total - fixed, color: css('--variable') }] : [])
-      : members.filter(c => c.v).map(c => ({ name: c.m.name, v: c.v, color: c.m.color })));
-  } else if (isExp) {
-    const fx = Array(12).fill(0), vr = Array(12).fill(0);
-    list.forEach(t => (t.is_fixed ? fx : vr)[mIdx(t)] += t.amount);
-    chart('cMon', { type: 'bar', data: { labels: MSHORT, datasets: [{ ...barDs('Fixes', fx, css('--expense')), borderRadius: 0 }, { ...barDs('Variables', vr, css('--variable')), borderRadius: { topLeft: 99, topRight: 99 } }] },
-      options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, tooltip: tip },
-        scales: { y: { ...moneyAxis, stacked: true }, x: { ...catAxis, stacked: true } } } });
-    const upto = list.length ? Math.max(...list.map(mIdx)) + 1 : 0;
-    lineChart('cTrend', MSHORT, (S._top || []).map(r => ({ label: r.name, borderColor: r.color, pointRadius: 3,
-      data: MSHORT.map((_, i) => i < upto ? sum(list.filter(t => t.category_id === r.id && mIdx(t) === i), amt) : null) })));
-    catBarChart('cCat', byCategory(list));
-  } else {
-    const ds = S.members.map(mm => barDs(mm.name, MSHORT.map((_, i) => sum(list.filter(t => t.member_id === mm.id && mIdx(t) === i), amt)), mm.color));
-    const other = MSHORT.map((_, i) => sum(list.filter(t => !t.member_id && mIdx(t) === i), amt));
-    if (other.some(v => v)) ds.push(barDs('Altres', other, '#64748b'));
-    $('#lg').innerHTML = legendHTML(ds.map(d => [d.label, d.backgroundColor]));
-    chart('cMon', { type: 'bar', data: { labels: MSHORT, datasets: ds },
-      options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, tooltip: tip }, scales: { y: moneyAxis, x: catAxis } } });
-    const upto = list.length ? Math.max(...list.map(mIdx)) + 1 : 0;
-    donutChart('cFix', members.filter(c => c.v).map(c => ({ name: c.m.name, v: c.v, color: c.m.color })));
-    lineChart('cCum', MSHORT, S.members.map(mm => { let acc = 0; return { label: mm.name, borderColor: mm.color, pointRadius: 3,
-      data: MSHORT.map((_, i) => { acc += sum(list.filter(t => t.member_id === mm.id && mIdx(t) === i), amt); return i < upto ? acc : null; }) }; }));
-  }
-
-  // ---- events
-  const goMonth = d => {
-    let mm = F.m === 'all' ? (y === new Date().getFullYear() ? new Date().getMonth() : 11) : Number(F.m) + d, yy = S.year;
-    if (mm < 0) { mm = 11; yy--; } else if (mm > 11) { mm = 0; yy++; }
-    S.year = yy; F.m = String(mm); fillYears(); route();
-  };
-  $('#mPrev').onclick = () => goMonth(-1);
-  $('#mNext').onclick = () => goMonth(1);
-  $('#fM').onchange = e => { F.m = e.target.value; route(); };
-  $('#fC').onchange = e => { F.c = e.target.value; route(); };
-  $('#fP').onchange = e => { F.p = e.target.value; route(); };
-  let qt; $('#fQ').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; route(); setTimeout(() => { const i = $('#fQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 350); };
+  const go = d => { let mm = m + d, yy = y; if (mm < 0) { mm = 11; yy--; } else if (mm > 11) { mm = 0; yy++; } S.year = yy; F.m = String(mm); fillYears(); route(); };
+  $('#mPrev').onclick = () => go(-1);
+  $('#mNext').onclick = () => go(1);
   $('#addHere').onclick = () => openTx(null, kind);
-  if ($('#showAll')) $('#showAll').onclick = () => { F.all = !F.all; route(); };
-  $$('[data-gom]').forEach(td => td.onclick = () => { F.m = td.dataset.gom; route(); scrollTo({ top: 0, behavior: 'smooth' }); });
+  let qt; $('#fQ').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; route(); setTimeout(() => { const i = $('#fQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 300); };
   bindTxClicks();
 }
 

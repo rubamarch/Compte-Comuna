@@ -210,6 +210,9 @@ td.click { cursor: pointer; }
 td.click:hover { outline: 2px solid var(--primary); outline-offset: -2px; }
 .month-nav select { width: auto; font-weight: 700; }
 
+.month-total { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.month-total .big { font-size: 34px; font-weight: 800; letter-spacing: -.02em; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
 @media (max-width: 900px) {
   .hero-row { grid-template-columns: minmax(0, 1fr); }
   .hero .big { font-size: 38px; }
