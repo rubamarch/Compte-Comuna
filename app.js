@@ -133,6 +133,7 @@ function chart(canvasId, cfg) {
   Chart.defaults.font.size = 12;
   Chart.defaults.color = css('--text-2');
   Chart.defaults.borderColor = css('--grid');
+  Chart.defaults.animation = false;
   const c = new Chart(el, cfg); charts.push(c); return c;
 }
 const tip = {
@@ -174,8 +175,7 @@ function catBarChart(id, rows) {
 function catListHTML(rows) {
   if (!rows.length) return '<div class="empty">Sense despeses en aquest període.</div>';
   const max = Math.max(...rows.map(r => r.v));
-  return `<div class="clist">${rows.map(r => `<div class="citem"><span class="ic" style="background:${r.color}">${esc(r.name.charAt(0).toUpperCase())}</span>
-    <div class="body"><div class="row"><span>${esc(r.name)}</span><span class="num">${fmt(r.v)}</span></div>
+  return `<div class="clist">${rows.map(r => `<div class="citem"><div class="body"><div class="row"><span class="pill"><span class="dot" style="background:${r.color}"></span>${esc(r.name)}</span><span class="num">${fmt(r.v)}</span></div>
     <div class="bar"><span style="width:${r.v / max * 100}%;background:${r.color}"></span></div></div></div>`).join('')}</div>`;
 }
 function moveListHTML(list, limit = 0) {
@@ -183,11 +183,10 @@ function moveListHTML(list, limit = 0) {
   const rows = limit ? list.slice(0, limit) : list;
   return `<div class="mlist">${rows.map(t => {
     const inc = t.kind === 'income', who = memById(t.member_id)?.name;
-    return `<div class="mitem" data-tx="${t.id}" role="button" tabindex="0"><span class="ic round" style="color:${inc ? 'var(--good)' : 'var(--text)'}">${inc ? '+' : '−'}</span>
-    <div class="body"><div class="t">${esc(t.description) || esc(catName(t.category_id))} ${t.is_fixed ? '<span class="tag">fix</span>' : ''}</div>
+    return `<div class="mitem" data-tx="${t.id}" role="button" tabindex="0"><div class="body"><div class="t">${esc(t.description) || esc(catName(t.category_id))} ${t.is_fixed ? '<span class="tag">fix</span>' : ''}</div>
     <div class="s">${esc(catName(t.category_id))}${who ? ' · ' + esc(who) : ''} · ${fmtDate(t.date)}</div></div>
     <div class="amt" style="color:${inc ? 'var(--good)' : 'var(--text)'}">${inc ? '+' : '−'}${fmt(t.amount)}</div></div>`;
-  }).join('')}</div>${limit && list.length > limit ? `<p class="muted" style="margin:10px 0 0;font-size:13px">Mostrant ${limit} de ${list.length}</p>` : ''}`;
+  }).join('')}</div>${limit && list.length > limit ? `<p class="muted" style="margin:12px 0 0;font-size:13px">Mostrant ${limit} de ${list.length}</p>` : ''}`;
 }
 
 /* ---------- router ---------- */
@@ -215,7 +214,7 @@ function txTable(list, { showCat = true, showMember = true, limit = 0 } = {}) {
     ${showCat ? `<td><span class="pill"><span class="dot" style="background:${catColor(t.category_id)}"></span>${esc(catName(t.category_id))}</span></td>` : ''}
     ${showMember ? `<td class="hide-sm">${esc(memById(t.member_id)?.name || '')}</td>` : ''}
     <td class="r ${t.kind === 'income' ? 'pos' : ''}">${t.kind === 'income' ? '+' : '−'}${fmt(t.amount)}</td></tr>`).join('')}
-  </tbody></table></div>${limit && list.length > limit ? `<p class="muted" style="margin:10px 0 0;font-size:13px">Mostrant ${limit} de ${list.length}</p>` : ''}`;
+  </tbody></table></div>${limit && list.length > limit ? `<p class="muted" style="margin:12px 0 0;font-size:13px">Mostrant ${limit} de ${list.length}</p>` : ''}`;
 }
 function bindTxClicks(root = $('#view')) {
   $$('[data-tx]', root).forEach(tr => { const go = () => openTx(S.tx.find(t => t.id == tr.dataset.tx)); tr.addEventListener('click', go); tr.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }); });
@@ -241,7 +240,7 @@ function viewResum() {
   $('#view').innerHTML = `
   <div class="hero-row">
     <section class="hero">
-      <div class="top-l"><span>${isCur ? 'Saldo de la compte' : 'Saldo a 31/12/' + y}</span><small>Compte comuna</small></div>
+      <div class="top-l"><span>${isCur ? 'Saldo de la compte' : 'Saldo a 31/12/' + y}</span></div>
       <div><div class="big ${bal < 0 ? 'neg' : ''}">${fmt(bal)}</div>
         <div class="big-sub">${sav >= 0 ? '+' : '−'}${fmt0(Math.abs(sav))} d'estalvi el ${y}</div></div>
       <div class="chips">${contrib.map(c => `<span class="chip">${esc(c.m.name)} ${totC ? pct(c.v / totC) : '—'}</span>`).join('')}</div>
@@ -252,22 +251,22 @@ function viewResum() {
       ${isCur
         ? `<div class="card kpi"><div class="lbl" style="text-transform:capitalize">${MONTHS[cm]}</div><div class="val">${monthExp ? '−' : ''}${fmt0(monthExp)}</div><div class="sub">${totBudget ? pct(monthExp / totBudget) + ' del pressupost' : 'despeses del mes'}</div></div>`
         : `<div class="card kpi"><div class="lbl">Estalvi ${y}</div><div class="val">${fmt0(sav)}</div><div class="sub">ingressos − despeses</div></div>`}
-      <div class="card kpi"><div class="lbl">Taxa d'estalvi</div><div class="val" style="color:var(--good)">${inc ? pct(sav / inc) : '—'}</div><div class="sub">de cada 100 € entrats</div></div>
+      <div class="card kpi"><div class="lbl">Taxa d'estalvi</div><div class="val" style="color:var(--good)">${inc ? pct(sav / inc) : '—'}</div></div>
     </div>
   </div>
   <div class="grid cols2">
     <div class="card"><h3>Flux mensual ${legendHTML([['Ingressos', css('--income')], ['Despeses', css('--expense')]]).replace('class="legend"', 'class="legend" style="margin:0;font-weight:500"')}</h3><div class="chart-box"><canvas id="cMonths"></canvas></div></div>
-    <div class="card"><h3>On van els diners <small>${y}</small></h3>${catListHTML(byCategory(yt.filter(t => t.kind === 'expense'), 7))}</div>
+    <div class="card"><h3>On van els diners</h3>${catListHTML(byCategory(yt.filter(t => t.kind === 'expense'), 7))}</div>
   </div>
   <div class="grid cols2">
     <div class="card"><h3>Evolució del saldo <small>a final de mes</small></h3><div class="chart-box sm"><canvas id="cBal"></canvas></div></div>
-    <div class="card"><h3>Aportacions per persona <small>${y}</small></h3>
-      <div class="clist">${contrib.map(c => `<div class="citem"><span class="ic" style="background:${c.m.color}">${esc(c.m.name.charAt(0).toUpperCase())}</span><div class="body"><div class="row"><span>${esc(c.m.name)}</span><span class="num">${fmt(c.v)} <span class="muted">· ${totC ? pct(c.v / totC) : '—'}</span></span></div>
+    <div class="card"><h3>Aportacions per persona</h3>
+      <div class="clist">${contrib.map(c => `<div class="citem"><div class="body"><div class="row"><span class="pill"><span class="dot" style="background:${c.m.color}"></span>${esc(c.m.name)}</span><span class="num">${fmt(c.v)} <span class="muted">· ${totC ? pct(c.v / totC) : '—'}</span></span></div>
       <div class="bar"><span style="width:${totC ? c.v / totC * 100 : 0}%;background:${c.m.color}"></span></div></div></div>`).join('')}</div>
-      ${contrib.length === 2 && totC ? `<p class="muted" style="font-size:13px;margin:14px 0 0">Diferència: ${fmt(Math.abs(contrib[0].v - contrib[1].v))} ${contrib[0].v !== contrib[1].v ? 'més de ' + esc((contrib[0].v > contrib[1].v ? contrib[0] : contrib[1]).m.name) : ''}</p>` : ''}
+      ${contrib.length === 2 && totC ? `<p class="muted" style="font-size:13px;margin:16px 0 0">Diferència: ${fmt(Math.abs(contrib[0].v - contrib[1].v))} ${contrib[0].v !== contrib[1].v ? 'més de ' + esc((contrib[0].v > contrib[1].v ? contrib[0] : contrib[1]).m.name) : ''}</p>` : ''}
     </div>
   </div>
-  <div class="card"><h3>Últims moviments <a href="#/mes" style="font-size:13px;font-weight:600">Veure mes a mes →</a></h3>${moveListHTML(S.tx, 8)}</div>`;
+  <div class="card"><h3>Últims moviments <a href="#/mes" style="font-size:13px;font-weight:600">Veure mes a mes</a></h3>${moveListHTML(S.tx, 8)}</div>`;
 
   chart('cMonths', { type: 'bar', data: { labels: MSHORT, datasets: [barDs('Ingressos', mi, css('--income')), barDs('Despeses', me, css('--expense'))] },
     options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, tooltip: tip }, scales: { y: moneyAxis, x: catAxis } } });
@@ -300,7 +299,7 @@ function viewList(kind) {
   const memberKPIs = S.members.map(m => [m, sum(list.filter(t => t.member_id === m.id), t => t.amount)]);
 
   $('#view').innerHTML = `
-  <div class="page-head"><div><h2>${isExp ? 'Despeses' : 'Ingressos'}</h2><p class="muted">${isExp ? 'Tot el que surt de la compte comuna' : 'Aportacions i altres entrades'}</p></div>
+  <div class="page-head"><h2>${isExp ? 'Despeses' : 'Ingressos'}</h2>
     <button class="btn primary" id="addHere">+ Afegir ${isExp ? 'despesa' : 'ingrés'}</button></div>
   <div class="filters">
     <select id="fM"><option value="all">Tot l'any ${y}</option>${MONTHS.map((n, i) => `<option value="${i}" ${String(i) === String(F.m) ? 'selected' : ''}>${n[0].toUpperCase() + n.slice(1)}</option>`).join('')}</select>
@@ -316,11 +315,11 @@ function viewList(kind) {
       : memberKPIs.slice(0, 2).map(([m, v]) => kpi(esc(m.name), fmt(v), total ? pct(v / total) + ' del total' : '')).join('')}
   </div>
   <div class="grid cols2e">
-    <div class="card"><h3>Per categoria <small>${periodLbl}</small></h3><div class="chart-box"><canvas id="cCat"></canvas></div></div>
-    <div class="card"><h3>${isExp ? 'Per mes · fixes i variables' : 'Aportacions per mes i persona'} <small>${y}</small></h3>
+    <div class="card"><h3>Per categoria</h3><div class="chart-box"><canvas id="cCat"></canvas></div></div>
+    <div class="card"><h3>${isExp ? 'Fixes i variables per mes' : 'Aportacions per mes'}</h3>
       <div id="lg"></div><div class="chart-box"><canvas id="cMon"></canvas></div></div>
   </div>
-  <div class="card"><h3>Moviments <small>${list.length} · ${fmt(total)}</small></h3>${txTable(list, { showMember: !isExp || S.tx.some(t => t.kind === 'expense' && t.member_id) })}</div>`;
+  <div class="card"><h3>Moviments</h3>${txTable(list, { showMember: !isExp || S.tx.some(t => t.kind === 'expense' && t.member_id) })}</div>`;
 
   catBarChart('cCat', byCategory(list));
   if (isExp) {
@@ -383,7 +382,7 @@ function viewMes() {
   const maxCell = Math.max(1, ...catMonth.flatMap(r => r.v));
 
   $('#view').innerHTML = `
-  <div class="page-head"><div><h2>Mes a mes</h2><p class="muted">Tot el detall del mes</p></div>
+  <div class="page-head"><h2>Mes a mes</h2>
     <div class="month-nav"><button class="btn" id="mPrev" aria-label="Mes anterior">‹</button><strong>${MONTHS[m]} ${y}</strong><button class="btn" id="mNext" aria-label="Mes següent">›</button></div></div>
   <div class="grid kpis">
     ${kpi('Ingressos', fmt(ti), inc.length + ' moviments')}
@@ -398,16 +397,15 @@ function viewMes() {
         return `<div class="brow"><div class="bl"><span class="pill"><span class="dot" style="background:${r.c.color}"></span>${esc(r.c.name)}</span>
         <span class="num ${over ? 'over' : ''}">${over ? '⚠ ' : ''}${fmt(r.spent)}${r.budget ? ` <span class="muted">/ ${fmt0(r.budget)}</span>` : ''}</span></div>
         <div class="bar"><span style="width:${r.budget ? Math.min(p, 1) * 100 : 100}%;background:${over ? css('--bad') : r.budget ? r.c.color : css('--border')}"></span></div>
-        ${over ? `<div class="over" style="font-size:12px;margin-top:3px">T'has passat ${fmt(r.spent - r.budget)}</div>` : r.budget ? `<div class="muted" style="font-size:12px;margin-top:3px">Queden ${fmt(r.budget - r.spent)}</div>` : ''}</div>`;
+        </div>`;
       }).join('')}</div>` : '<div class="empty">Sense despeses aquest mes.</div>'}
     </div>
     <div class="grid" style="gap:16px;align-content:start">
       <div class="card"><h3>Fixes vs variables</h3>
-        <div style="display:flex;gap:24px;margin-bottom:10px"><div><div class="muted" style="font-size:13px">Fixes</div><div class="num" style="font-size:20px;font-weight:600">${fmt(tf)}</div></div>
-        <div><div class="muted" style="font-size:13px">Variables</div><div class="num" style="font-size:20px;font-weight:600">${fmt(te - tf)}</div></div></div>
+        <div style="display:flex;gap:24px;margin-bottom:12px"><div><div class="muted pill" style="font-size:13px"><span class="dot" style="background:${css('--expense')}"></span>Fixes</div><div class="num" style="font-size:20px;font-weight:600">${fmt(tf)}</div></div>
+        <div><div class="muted pill" style="font-size:13px"><span class="dot" style="background:${css('--variable')}"></span>Variables</div><div class="num" style="font-size:20px;font-weight:600">${fmt(te - tf)}</div></div></div>
         <div class="bar" style="height:12px;display:flex;gap:2px;background:transparent">${te ? `<span style="width:${tf / te * 100}%;background:${css('--expense')}"></span><span style="width:${(te - tf) / te * 100}%;background:${css('--variable')}"></span>` : '<span style="width:100%;background:var(--surface-2)"></span>'}</div>
-        ${legendHTML([['Fixes ' + (te ? pct(tf / te) : ''), css('--expense')], ['Variables ' + (te ? pct((te - tf) / te) : ''), css('--variable')]]).replace('class="legend"', 'class="legend" style="margin:10px 0 0"')}
-        ${fixed.length ? `<details style="margin-top:10px"><summary class="muted" style="cursor:pointer;font-size:13px">Veure despeses fixes (${fixed.length})</summary>${txTable(fixed, { showMember: false })}</details>` : ''}
+        ${fixed.length ? `<details style="margin-top:12px"><summary class="muted" style="cursor:pointer;font-size:13px">Veure despeses fixes (${fixed.length})</summary>${txTable(fixed, { showMember: false })}</details>` : ''}
       </div>
       <div class="card"><h3>Aportacions del mes</h3><div class="budget">${contrib.map(c => `<div class="brow"><div class="bl"><span class="pill"><span class="dot" style="background:${c.m.color}"></span>${esc(c.m.name)}</span><span class="num">${fmt(c.v)}</span></div>
         <div class="bar"><span style="width:${ti ? c.v / ti * 100 : 0}%;background:${c.m.color}"></span></div></div>`).join('')}</div></div>
@@ -415,15 +413,15 @@ function viewMes() {
   </div>
   <div class="grid cols2e">
     <div class="card"><h3>Despeses per categoria</h3><div class="chart-box"><canvas id="cMC"></canvas></div></div>
-    <div class="card"><h3>Moviments del mes <small>${mt.length}</small></h3><div style="max-height:360px;overflow:auto">${moveListHTML(mt)}</div></div>
+    <div class="card"><h3>Moviments del mes</h3><div style="max-height:360px;overflow:auto">${moveListHTML(mt)}</div></div>
   </div>
-  <div class="card" style="margin-bottom:16px"><h3>Resum anual ${y} <small>clica un mes per veure'l</small></h3><div class="table-wrap"><table>
+  <div class="card" style="margin-bottom:16px"><h3>Resum anual ${y}</h3><div class="table-wrap"><table>
     <thead><tr><th>Mes</th><th class="r">Ingressos</th><th class="r">Despeses</th><th class="r">Estalvi</th><th class="r hide-sm">Saldo final</th></tr></thead><tbody>
     ${annual.map(r => `<tr class="click" data-m="${r.i}" style="${r.i === m ? 'background:var(--surface-2)' : ''}"><td style="text-transform:capitalize">${r.n}</td>
       <td class="r">${r.has ? fmt(r.a) : '<span class="muted">—</span>'}</td><td class="r">${r.has ? fmt(r.b) : '<span class="muted">—</span>'}</td>
       <td class="r ${r.s < 0 ? 'neg' : r.s > 0 ? 'pos' : ''}">${r.has ? fmt(r.s) : '<span class="muted">—</span>'}</td><td class="r hide-sm">${r.has ? fmt(r.bal) : '<span class="muted">—</span>'}</td></tr>`).join('')}
     </tbody><tfoot><tr><td>Total</td><td class="r">${fmt(sum(annual, r => r.a))}</td><td class="r">${fmt(sum(annual, r => r.b))}</td><td class="r">${fmt(sum(annual, r => r.s))}</td><td class="hide-sm"></td></tr></tfoot></table></div></div>
-  <div class="card"><h3>Despeses per categoria i mes <small>${y}</small></h3>${catMonth.length ? `<div class="table-wrap"><table style="font-size:13px">
+  <div class="card"><h3>Despeses per categoria i mes</h3>${catMonth.length ? `<div class="table-wrap"><table style="font-size:13px">
     <thead><tr><th>Categoria</th>${MSHORT.map(n => `<th class="r">${n}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>
     ${catMonth.map(r => `<tr><td><span class="pill"><span class="dot" style="background:${r.c.color}"></span>${esc(r.c.name)}</span></td>
       ${r.v.map(v => `<td class="r" style="${v ? `background:color-mix(in srgb, var(--primary) ${Math.round(6 + v / maxCell * 30)}%, transparent)` : ''}">${v ? fmt0(v) : '<span class="muted">·</span>'}</td>`).join('')}
@@ -522,7 +520,7 @@ function parseDate(v) {
 }
 function viewImport() {
   $('#view').innerHTML = `
-  <div class="page-head"><div><h2>Importar extracte</h2><p class="muted">Puja l'Excel o CSV de moviments d'Ibercaja (o d'un altre banc)</p></div></div>
+  <div class="page-head"><h2>Importar extracte</h2></div>
   <div class="card" style="margin-bottom:16px">
     <h3>Com descarregar-lo d'Ibercaja</h3>
     <ol class="muted" style="margin:0;padding-left:20px;font-size:14px">
@@ -530,10 +528,10 @@ function viewImport() {
       <li>Consulta els <em>Movimientos</em> i tria el rang de dates (p. ex. des de l'1/1/2026).</li>
       <li>Clica <em>Descargar / Exportar</em> en format Excel i puja aquí el fitxer.</li>
     </ol>
-    <p class="muted" style="font-size:13px;margin:10px 0 0">Pots importar el mateix fitxer més d'un cop: els moviments repetits es detecten i no es dupliquen.</p>
+    <p class="muted" style="font-size:13px;margin:12px 0 0">Pots importar el mateix fitxer més d'un cop. Els moviments repetits no es dupliquen.</p>
   </div>
   <label class="drop" id="drop"><input type="file" id="file" accept=".xls,.xlsx,.csv,.txt" hidden>
-    <div style="font-size:30px">⬆</div><div><strong>Clica o arrossega el fitxer aquí</strong></div><div style="font-size:13px">.xls, .xlsx o .csv</div></label>
+    <div><strong>Clica o arrossega el fitxer aquí</strong></div><div style="font-size:13px">.xls, .xlsx o .csv</div></label>
   <div id="impArea"></div>`;
   const drop = $('#drop');
   $('#file').onchange = e => e.target.files[0] && readFile(e.target.files[0]);
@@ -562,7 +560,7 @@ function renderMapping() {
   const { header, map } = IMP;
   const opts = (sel, optional) => (optional ? '<option value="-1">— cap —</option>' : '') + header.map((h, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${esc(h || 'Columna ' + (i + 1))}</option>`).join('');
   $('#impArea').innerHTML = `
-  <div class="card" style="margin-top:16px"><h3>1. Columnes del fitxer <small>${esc(IMP.name)} · ${IMP.data.length} files</small></h3>
+  <div class="card" style="margin-top:16px"><h3>1. Columnes del fitxer <small>${esc(IMP.name)}</small></h3>
     <div class="map-grid">
       <label>Data<select data-k="date">${opts(map.date)}</select></label>
       <label>Import<select data-k="amount">${opts(map.amount)}</select></label>
@@ -615,9 +613,9 @@ function buildPreview() {
   const optCats = (kind, sel) => catsOf(kind).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + `<option value="" ${sel == null ? 'selected' : ''}>Sense categoria</option>`;
   const optMem = sel => '<option value="">—</option>' + S.members.map(m => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
   $('#impPrev').innerHTML = `
-  <div class="card" style="margin-top:16px"><h3>2. Revisa i classifica <small>${rows.length} moviments · ${nNew} nous · ${rows.length - nNew} ja importats</small></h3>
-    <p class="muted" style="font-size:13px;margin:-4px 0 12px">Les categories s'assignen automàticament amb les <a href="#/config">regles</a>. Pots canviar-les aquí abans d'importar. Per als ingressos, tria qui ha fet l'aportació.</p>
-    ${opening ? `<label class="check" style="margin-bottom:12px"><input type="checkbox" id="setOpen" ${Number(S.settings.opening_balance) === 0 ? 'checked' : ''}> Fixar el saldo inicial a <strong>&nbsp;${fmt(opening.value)}&nbsp;</strong> el ${fmtDate(opening.date)} (calculat de l'extracte)</label>` : ''}
+  <div class="card" style="margin-top:16px"><h3>2. Revisa i classifica ${rows.length - nNew ? `<small>${rows.length - nNew} ja importats</small>` : ''}</h3>
+    <p class="muted" style="font-size:13px;margin:-4px 0 12px">Revisa la categoria de cada moviment i, als ingressos, qui l'ha aportat. Les <a href="#/config">regles</a> les omplen soles.</p>
+    ${opening ? `<label class="check" style="margin-bottom:12px"><input type="checkbox" id="setOpen" ${Number(S.settings.opening_balance) === 0 ? 'checked' : ''}> Fixar el saldo inicial a <strong>&nbsp;${fmt(opening.value)}&nbsp;</strong> el ${fmtDate(opening.date)}</label>` : ''}
     <div class="table-wrap imp-table" style="max-height:520px;overflow:auto"><table><thead><tr><th><input type="checkbox" id="allChk" checked></th><th>Data</th><th>Concepte</th><th class="r">Import</th><th>Categoria</th><th>Persona</th></tr></thead><tbody>
     ${rows.map((r, i) => `<tr class="${r.dup ? 'dup' : ''}"><td><input type="checkbox" data-i="${i}" class="inc" ${r.include ? 'checked' : ''} ${r.dup ? 'disabled' : ''}></td>
       <td class="num">${fmtDate(r.date)}</td><td class="desc" title="${esc(r.description)}">${esc(r.description)}${r.dup ? ' <span class="tag">ja importat</span>' : ''}</td>
@@ -674,12 +672,12 @@ function viewConfig() {
       <button class="btn ghost sm danger" data-delrule="${r.id}">✕</button></div>`).join('');
 
   $('#view').innerHTML = `
-  <div class="page-head"><div><h2>Configuració</h2><p class="muted">Categories, pressupostos, persones i regles</p></div></div>
+  <div class="page-head"><h2>Configuració</h2></div>
   <div class="grid cols2e">
     <div class="card"><h3>Categories de despesa <small>color · nom · pressupost mensual · fixa</small></h3>
       <div id="catsE">${catRows('expense')}</div>
       <div class="form-inline" style="margin-top:12px"><label>Nova categoria<input id="newCatE" placeholder="Nom"></label><button class="btn" id="addCatE">Afegir</button></div>
-      <p class="muted" style="font-size:13px;margin:12px 0 0">Els canvis es desen sols en sortir de cada camp. "Fixa" marca per defecte les despeses noves d'aquesta categoria com a fixes.</p>
+      <p class="muted" style="font-size:13px;margin:12px 0 0">"Fixa" marca per defecte les despeses noves d'aquesta categoria com a fixes.</p>
     </div>
     <div class="grid" style="gap:16px;align-content:start">
       <div class="card"><h3>Categories d'ingrés</h3><div id="catsI">${catRows('income')}</div>
@@ -690,10 +688,10 @@ function viewConfig() {
           <input value="${esc(m.name)}" data-f="name" aria-label="Nom" title="Nom que surt a la web">
           <input value="${esc(m.username || '')}" data-f="username" aria-label="Usuari" title="Usuari per entrar" autocapitalize="none">
           <button class="btn sm" data-pw="${m.id}">Contrasenya</button></div>`).join('')}
-        <p class="muted" style="font-size:13px;margin:10px 0 0">1a casella: el nom que surt a la web. 2a: l'usuari per entrar (sense espais; majúscules o minúscules és igual). El botó "Contrasenya" permet posar-ne una de nova a qualsevol dels dos.</p></div>
+        <p class="muted" style="font-size:13px;margin:12px 0 0">L'usuari per entrar no pot tenir espais. Majúscules i minúscules compten igual.</p></div>
       <div class="card"><h3>Saldo inicial</h3>
         <div class="form-inline"><label>Saldo (€)<input id="opBal" inputmode="decimal" value="${String(S.settings.opening_balance).replace('.', ',')}"></label><label>A data de<input type="date" id="opDate" value="${S.settings.opening_date}"></label><button class="btn" id="saveOp">Desar</button></div>
-        <p class="muted" style="font-size:13px;margin:10px 0 0">El saldo que tenia la compte el dia indicat, abans de cap moviment. S'omple sol si importes un extracte amb columna de saldo.</p></div>
+        <p class="muted" style="font-size:13px;margin:12px 0 0">El saldo que tenia la compte el dia indicat, abans de cap moviment. S'omple sol si importes un extracte amb columna de saldo.</p></div>
     </div>
   </div>
   <div class="grid cols2e">
@@ -703,12 +701,12 @@ function viewConfig() {
         <label>Categoria<select id="rCat">${['expense', 'income'].map(k => `<optgroup label="${k === 'expense' ? 'Despeses' : 'Ingressos'}">${catsOf(k).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
         <label>Persona<select id="rMem"><option value="">—</option>${S.members.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label>
         <button class="btn" id="addRule">Afegir</button></div>
-      <p class="muted" style="font-size:13px;margin:0 0 10px">Consell: crea una regla amb el nom que surt a les transferències de cadascú (p. ex. "TRANSF. DE JUAN") → Aportació + persona.</p>
+      <p class="muted" style="font-size:13px;margin:0 0 12px">Consell: crea una regla amb el nom que surt a les transferències de cadascú (p. ex. "TRANSF. DE JUAN") → Aportació + persona.</p>
       <div style="max-height:360px;overflow:auto">${ruleRows || '<div class="empty">Sense regles</div>'}</div>
-      <div class="actions" style="margin-top:10px"><span class="sp"></span><button class="btn sm" id="reapply">Tornar a aplicar regles als moviments importats</button></div>
+      <div class="actions" style="margin-top:12px"><span class="sp"></span><button class="btn sm" id="reapply">Tornar a aplicar regles als moviments importats</button></div>
     </div>
     <div class="grid" style="gap:16px;align-content:start">
-      <div class="card"><h3>Còpia de seguretat</h3><p class="muted" style="font-size:13px;margin:-4px 0 10px">Descarrega tots els moviments en un fitxer Excel.</p><button class="btn" id="exportX">Descarregar Excel</button></div>
+      <div class="card"><h3>Còpia de seguretat</h3><button class="btn" id="exportX">Descarregar Excel</button></div>
     </div>
   </div>`;
 
