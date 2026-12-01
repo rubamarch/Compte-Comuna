@@ -466,9 +466,9 @@ $('#txDelete').onclick = async () => {
 
 /* ---------- IMPORT ---------- */
 let IMP = null;
-function matchRule(desc) {
+function matchRule(desc, kind) {
   const d = norm(desc);
-  return S.rules.find(r => r.pattern && d.includes(norm(r.pattern)));
+  return S.rules.find(r => r.pattern && d.includes(norm(r.pattern)) && (!kind || catById(r.category_id)?.kind === kind));
 }
 function guessCols(header) {
   const h = header.map(x => norm(x).replace(/\s+/g, ' ').trim());
@@ -562,7 +562,7 @@ function buildPreview() {
     const n = (seen.get(base) || 0) + 1; seen.set(base, n);
     const hash = base + '|' + n;
     const kind = a < 0 ? 'expense' : 'income';
-    const rule = matchRule(desc);
+    const rule = matchRule(desc, kind);
     let cat = rule && catById(rule.category_id)?.kind === kind ? rule.category_id : null;
     const member = rule?.member_id ?? null;
     if (!cat) cat = kind === 'income' ? (member ? defInc?.id : defIncOther?.id) : defExp?.id;
@@ -573,7 +573,12 @@ function buildPreview() {
   // opening balance suggestion
   let opening = null;
   if (rows.length && rows.some(r => r.saldo != null)) {
-    const desc = rows.length > 1 && rows[0].date > rows[rows.length - 1].date;
+    let desc = rows.length > 1 && rows[0].date > rows[rows.length - 1].date;
+    const [r0, r1] = rows;
+    if (r1 && r0.saldo != null && r1.saldo != null && r0.date === rows[rows.length - 1].date) {
+      if (Math.abs(r0.saldo - r0.signedAmt - r1.saldo) < 0.01) desc = true;
+      else if (Math.abs(r1.saldo - r1.signedAmt - r0.saldo) < 0.01) desc = false;
+    }
     const first = desc ? rows[rows.length - 1] : rows[0];
     if (first.saldo != null) opening = { date: first.date, value: Math.round((first.saldo - first.signedAmt) * 100) / 100 };
   }
@@ -740,7 +745,7 @@ function viewConfig() {
   $('#reapply').onclick = async () => {
     const changes = [];
     S.tx.filter(t => t.source === 'import').forEach(t => {
-      const r = matchRule(t.description); if (!r) return;
+      const r = matchRule(t.description, t.kind); if (!r) return;
       const upd = {};
       if (catById(r.category_id)?.kind === t.kind && r.category_id !== t.category_id) upd.category_id = r.category_id;
       if (r.member_id && r.member_id !== t.member_id) upd.member_id = r.member_id;
