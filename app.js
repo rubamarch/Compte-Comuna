@@ -655,8 +655,13 @@ function viewConfig() {
     <div class="grid" style="gap:16px;align-content:start">
       <div class="card"><h3>Categories d'ingrés</h3><div id="catsI">${catRows('income')}</div>
         <div class="form-inline" style="margin-top:12px"><label>Nova categoria<input id="newCatI" placeholder="Nom"></label><button class="btn" id="addCatI">Afegir</button></div></div>
-      <div class="card"><h3>Persones</h3>${S.members.map(m => `
-        <div class="cfg-row" style="grid-template-columns:48px minmax(0,1fr) auto" data-mem="${m.id}"><input type="color" value="${m.color || '#257de0'}" data-f="color"><input value="${esc(m.name)}" data-f="name"><span class="muted" style="font-size:12px">usuari: ${esc(m.username || '')}</span></div>`).join('')}</div>
+      <div class="card"><h3>Persones i usuaris <small>nom · usuari per entrar</small></h3>${S.members.map(m => `
+        <div class="cfg-row" style="grid-template-columns:48px minmax(0,1fr) minmax(0,1fr) auto" data-mem="${m.id}">
+          <input type="color" value="${m.color || '#257de0'}" data-f="color" aria-label="Color">
+          <input value="${esc(m.name)}" data-f="name" aria-label="Nom" title="Nom que surt a la web">
+          <input value="${esc(m.username || '')}" data-f="username" aria-label="Usuari" title="Usuari per entrar" autocapitalize="none">
+          <button class="btn sm" data-pw="${m.id}">Contrasenya</button></div>`).join('')}
+        <p class="muted" style="font-size:13px;margin:10px 0 0">1a casella: el nom que surt a la web. 2a: l'usuari per entrar (minúscules, sense espais). El botó "Contrasenya" permet posar-ne una de nova a qualsevol dels dos.</p></div>
       <div class="card"><h3>Saldo inicial</h3>
         <div class="form-inline"><label>Saldo (€)<input id="opBal" inputmode="decimal" value="${String(S.settings.opening_balance).replace('.', ',')}"></label><label>A data de<input type="date" id="opDate" value="${S.settings.opening_date}"></label><button class="btn" id="saveOp">Desar</button></div>
         <p class="muted" style="font-size:13px;margin:10px 0 0">El saldo que tenia la compte el dia indicat, abans de cap moviment. S'omple sol si importes un extracte amb columna de saldo.</p></div>
@@ -674,9 +679,6 @@ function viewConfig() {
       <div class="actions" style="margin-top:10px"><span class="sp"></span><button class="btn sm" id="reapply">Tornar a aplicar regles als moviments importats</button></div>
     </div>
     <div class="grid" style="gap:16px;align-content:start">
-      <div class="card"><h3>Canviar la meva contrasenya</h3>
-        <p class="muted" style="font-size:13px;margin:-4px 0 10px">Has entrat com a <strong>${esc(S.me?.username || S.user?.email || '')}</strong></p>
-        <div class="form-inline"><label>Nova contrasenya<input type="password" id="np1" autocomplete="new-password"></label><label>Repeteix-la<input type="password" id="np2" autocomplete="new-password"></label><button class="btn" id="savePw">Canviar</button></div></div>
       <div class="card"><h3>Còpia de seguretat</h3><p class="muted" style="font-size:13px;margin:-4px 0 10px">Descarrega tots els moviments en un fitxer Excel.</p><button class="btn" id="exportX">Descarregar Excel</button></div>
       <div class="card"><h3>Aparença</h3><div class="seg" id="themeSeg">${[['auto', 'Automàtic'], ['light', 'Clar'], ['dark', 'Fosc']].map(([k, n]) => `<button data-t="${k}" class="${(localTheme() || 'auto') === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
     </div>
@@ -715,7 +717,15 @@ function viewConfig() {
   $$('[data-mem]').forEach(row => {
     const id = Number(row.dataset.mem);
     $$('[data-f]', row).forEach(inp => inp.addEventListener('change', async () => {
-      const f = inp.dataset.f, v = inp.value.trim(); if (!v) return;
+      const f = inp.dataset.f; let v = inp.value.trim(); if (!v) return;
+      if (f === 'username') {
+        v = v.toLowerCase();
+        if (!/^[a-z0-9._-]{3,30}$/.test(v)) { inp.value = memById(id).username; return toast('Usuari: només minúscules, números, punt o guió (3-30)'); }
+        if (!confirm(`Canviar l'usuari per entrar a "${v}"? La contrasenya no canvia.`)) { inp.value = memById(id).username; return; }
+        const { error } = await sb.rpc('set_username', { p_member: id, p_username: v });
+        if (error) { inp.value = memById(id).username; return fail(error); }
+        memById(id).username = v; inp.value = v; return toast('Usuari canviat a ' + v);
+      }
       const { error } = await sb.from('members').update({ [f]: v }).eq('id', id);
       if (error) return fail(error);
       memById(id)[f] = v; toast('Desat');
@@ -760,15 +770,16 @@ function viewConfig() {
     }
     toast(`${changes.length} moviments actualitzats`);
   };
-  // password
-  $('#savePw').onclick = async () => {
-    const a = $('#np1').value, b = $('#np2').value;
+  // password (per persona)
+  $$('[data-pw]').forEach(b => b.onclick = async () => {
+    const m = memById(Number(b.dataset.pw));
+    const a = prompt(`Nova contrasenya per a ${m.name} (usuari: ${m.username}). Mínim 8 caràcters:`); if (a == null) return;
     if (a.length < 8) return toast('Mínim 8 caràcters');
-    if (a !== b) return toast('Les contrasenyes no coincideixen');
-    const { error } = await sb.auth.updateUser({ password: a });
+    if (prompt('Repeteix la contrasenya:') !== a) return toast('Les contrasenyes no coincideixen');
+    const { error } = await sb.rpc('set_member_password', { p_member: m.id, p_password: a });
     if (error) return fail(error);
-    $('#np1').value = $('#np2').value = ''; toast('Contrasenya canviada');
-  };
+    toast('Contrasenya canviada per a ' + m.name);
+  });
   // export
   $('#exportX').onclick = () => {
     const rows = [...S.tx].sort((a, b) => a.date.localeCompare(b.date)).map(t => ({
