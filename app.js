@@ -127,14 +127,35 @@ $('#yearSel').addEventListener('change', e => { S.year = Number(e.target.value);
 let charts = [];
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 function destroyCharts() { charts.forEach(c => c.destroy()); charts = []; }
-function chart(canvasId, cfg) {
+function chart(canvasId, cfg, reg) {
   const el = document.getElementById(canvasId); if (!el) return;
   Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
   Chart.defaults.font.size = 12;
   Chart.defaults.color = css('--text-2');
   Chart.defaults.borderColor = css('--grid');
-  const c = new Chart(el, cfg); charts.push(c); return c;
+  const c = new Chart(el, cfg); (reg || charts).push(c); return c;
 }
+
+/* ---------- popup genèric ---------- */
+let popCharts = [], popOnClose = null;
+const pchart = (id, cfg) => chart(id, cfg, popCharts);
+function openPop({ title, sub = '', render, after, onClose, wide = true }) {
+  const d = $('#popDialog');
+  const draw = () => { popCharts.forEach(c => c.destroy()); popCharts = []; $('#popBody').innerHTML = render(); if (after) after($('#popBody'), draw); };
+  $('#popTitle').textContent = title; $('#popSub').textContent = sub;
+  d.classList.toggle('narrow', !wide);
+  popOnClose = onClose || null;
+  if (!d.open) d.showModal();
+  draw(); $('#popBody').scrollTop = 0;
+}
+function closePop() { if ($('#popDialog').open) $('#popDialog').close(); }
+$('#popClose').onclick = closePop;
+$('#popDialog').addEventListener('close', () => { popCharts.forEach(c => c.destroy()); popCharts = []; const f = popOnClose; popOnClose = null; if (f) f(); });
+$('#popDialog').addEventListener('click', e => { if (e.target === e.currentTarget) closePop(); });
+const lineOpts = () => ({ maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, tooltip: tip }, scales: { y: moneyAxis, x: catAxis } });
+const barOpts = lineOpts;
+function para(t) { return `<p class="explain">${t}</p>`; }
+function miniKpis(items) { return `<div class="mkpis">${items.map(([l, v, s, cls]) => `<div class="mk"><div class="lbl">${l}</div><div class="val ${cls || ''}">${v}</div>${s ? `<div class="sub">${s}</div>` : ''}</div>`).join('')}</div>`; }
 const tip = {
   backgroundColor: () => css('--surface'), titleColor: () => css('--text'), bodyColor: () => css('--text'),
   borderColor: () => css('--border'), borderWidth: 1, padding: 10, boxPadding: 4, usePointStyle: true,
