@@ -661,7 +661,7 @@ function viewConfig() {
           <input value="${esc(m.name)}" data-f="name" aria-label="Nom" title="Nom que surt a la web">
           <input value="${esc(m.username || '')}" data-f="username" aria-label="Usuari" title="Usuari per entrar" autocapitalize="none">
           <button class="btn sm" data-pw="${m.id}">Contrasenya</button></div>`).join('')}
-        <p class="muted" style="font-size:13px;margin:10px 0 0">1a casella: el nom que surt a la web. 2a: l'usuari per entrar (minúscules, sense espais). El botó "Contrasenya" permet posar-ne una de nova a qualsevol dels dos.</p></div>
+        <p class="muted" style="font-size:13px;margin:10px 0 0">1a casella: el nom que surt a la web. 2a: l'usuari per entrar (sense espais; majúscules o minúscules és igual). El botó "Contrasenya" permet posar-ne una de nova a qualsevol dels dos.</p></div>
       <div class="card"><h3>Saldo inicial</h3>
         <div class="form-inline"><label>Saldo (€)<input id="opBal" inputmode="decimal" value="${String(S.settings.opening_balance).replace('.', ',')}"></label><label>A data de<input type="date" id="opDate" value="${S.settings.opening_date}"></label><button class="btn" id="saveOp">Desar</button></div>
         <p class="muted" style="font-size:13px;margin:10px 0 0">El saldo que tenia la compte el dia indicat, abans de cap moviment. S'omple sol si importes un extracte amb columna de saldo.</p></div>
@@ -719,8 +719,7 @@ function viewConfig() {
     $$('[data-f]', row).forEach(inp => inp.addEventListener('change', async () => {
       const f = inp.dataset.f; let v = inp.value.trim(); if (!v) return;
       if (f === 'username') {
-        v = v.toLowerCase();
-        if (!/^[a-z0-9._-]{3,30}$/.test(v)) { inp.value = memById(id).username; return toast('Usuari: només minúscules, números, punt o guió (3-30)'); }
+        if (!/^[A-Za-z0-9._-]{3,30}$/.test(v)) { inp.value = memById(id).username; return toast('Usuari: només lletres, números, punt o guió, sense espais (3-30)'); }
         if (!confirm(`Canviar l'usuari per entrar a "${v}"? La contrasenya no canvia.`)) { inp.value = memById(id).username; return; }
         const { error } = await sb.rpc('set_username', { p_member: id, p_username: v });
         if (error) { inp.value = memById(id).username; return fail(error); }
