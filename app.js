@@ -41,7 +41,7 @@ const S = {
   user: null, me: null,
   members: [], cats: [], rules: [], settings: { opening_balance: 0, opening_date: '2026-01-01' }, tx: [],
   year: new Date().getFullYear(), month: new Date().getMonth(),
-  f: { despeses: { m: 'all', c: 'all', p: 'all', q: '' }, ingressos: { m: 'all', c: 'all', p: 'all', q: '' } },
+  f: { despeses: { m: null, c: 'all', p: 'all', q: '' }, ingressos: { m: null, c: 'all', p: 'all', q: '' } },
 };
 const catById = id => S.cats.find(c => c.id === id);
 const memById = id => S.members.find(m => m.id === id);
@@ -89,7 +89,7 @@ async function loadAll() {
 }
 
 function fillYears() {
-  const years = new Set([new Date().getFullYear(), Number(S.settings.opening_date.slice(0, 4))]);
+  const years = new Set([new Date().getFullYear(), Number(S.settings.opening_date.slice(0, 4)), S.year]);
   S.tx.forEach(t => years.add(Number(t.date.slice(0, 4))));
   const sel = $('#yearSel');
   sel.innerHTML = [...years].sort((a, b) => b - a).map(y => `<option ${y === S.year ? 'selected' : ''}>${y}</option>`).join('');
@@ -242,66 +242,215 @@ function bindTxClicks(root = $('#view')) {
 }
 
 /* ---------- RESUM ---------- */
-function viewResum() {
-  const y = S.year, yt = yearTx(y);
-  const inc = sum(yt.filter(t => t.kind === 'income'), t => t.amount);
-  const exp = sum(yt.filter(t => t.kind === 'expense'), t => t.amount);
-  const sav = inc - exp;
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+function resumData(y) {
+  const yt = yearTx(y);
+  const incL = yt.filter(t => t.kind === 'income'), expL = yt.filter(t => t.kind === 'expense');
+  const inc = sum(incL, t => t.amount), exp = sum(expL, t => t.amount);
   const isCur = y === new Date().getFullYear();
-  const balDate = isCur ? todayISO() : `${y}-12-31`;
-  const bal = balanceAt(balDate);
+  const upto = isCur ? new Date().getMonth() + 1 : 12;
   const { inc: mi, exp: me } = monthlyIncExp(y);
-  const nm = Math.max(monthsElapsed(y), 1);
-  const contrib = S.members.map(m => ({ m, v: sum(yt.filter(t => t.kind === 'income' && t.member_id === m.id), t => t.amount) }));
+  const active = MONTHS.map((n, i) => ({ n, i, a: mi[i], b: me[i], s: mi[i] - me[i] })).filter(r => r.a || r.b);
+  return { y, yt, incL, expL, inc, exp, sav: inc - exp, isCur, upto, mi, me, active, nm: Math.max(active.length, 1) };
+}
+function tile(id, title, body) {
+  return `<div class="tile" data-pop="${id}" role="button" tabindex="0" aria-label="${title}. Obrir el detall">
+    <div class="tile-h"><h3>${title}</h3><span class="tile-more">Detall</span></div>${body}</div>`;
+}
+function donutHTML(id, rows) {
+  const tot = sum(rows, r => r.v);
+  if (!tot) return '<div class="empty">Sense dades.</div>';
+  return `<div class="donut-wrap"><div class="chart-box donut"><canvas id="${id}"></canvas></div>
+    <div class="dlegend">${rows.map(r => `<div><span class="dot" style="background:${r.color}"></span><span class="n">${esc(r.name)}</span><span class="num">${pct(r.v / tot)}</span></div>`).join('')}</div></div>`;
+}
+function donutChart(id, rows) {
+  pchart(id, { type: 'doughnut', data: { labels: rows.map(r => r.name), datasets: [{ data: rows.map(r => r.v), backgroundColor: rows.map(r => r.color), borderColor: css('--surface'), borderWidth: 3 }] },
+    options: { maintainAspectRatio: false, cutout: '68%', plugins: { legend: { display: false }, tooltip: { ...tip, callbacks: { label: ctx => ` ${ctx.label}: ${fmt(ctx.parsed)}` } } } } });
+}
+
+function viewResum() {
+  const D = resumData(S.year), { y, inc, exp, sav, isCur, mi, me, upto, nm } = D;
+  const bal = balanceAt(isCur ? todayISO() : `${y}-12-31`);
+  const contrib = S.members.map(m => ({ m, v: sum(D.incL.filter(t => t.member_id === m.id), t => t.amount) }));
   const totC = sum(contrib, c => c.v);
 
-  const cm = new Date().getMonth();
-  const monthExp = isCur ? sum(monthTx(y, cm).filter(t => t.kind === 'expense'), t => t.amount) : 0;
-  const totBudget = sum(catsOf('expense'), c => c.budget);
   $('#view').innerHTML = `
-  <div class="hero-row">
-    <section class="hero">
-      <div class="top-l"><span>${isCur ? 'Saldo de la compte' : 'Saldo a 31/12/' + y}</span></div>
-      <div><div class="big ${bal < 0 ? 'neg' : ''}">${fmt(bal)}</div>
-        <div class="big-sub">${sav >= 0 ? '+' : '−'}${fmt0(Math.abs(sav))} d'estalvi el ${y}</div></div>
-      <div class="chips">${contrib.map(c => `<span class="chip">${esc(c.m.name)} ${totC ? pct(c.v / totC) : '—'}</span>`).join('')}</div>
-    </section>
-    <div class="kpi-grid">
-      <div class="card kpi"><div class="lbl">Ingressos ${y}</div><div class="val" style="color:var(--income)">${fmt0(inc)}</div><div class="sub">${fmt0(inc / nm)}/mes</div></div>
-      <div class="card kpi"><div class="lbl">Despeses ${y}</div><div class="val" style="color:var(--expense)">${fmt0(exp)}</div><div class="sub">${fmt0(exp / nm)}/mes</div></div>
-      ${isCur
-        ? `<div class="card kpi"><div class="lbl" style="text-transform:capitalize">${MONTHS[cm]}</div><div class="val">${monthExp ? '−' : ''}${fmt0(monthExp)}</div><div class="sub">${totBudget ? pct(monthExp / totBudget) + ' del pressupost' : 'despeses del mes'}</div></div>`
-        : `<div class="card kpi"><div class="lbl">Estalvi ${y}</div><div class="val">${fmt0(sav)}</div><div class="sub">ingressos − despeses</div></div>`}
-      <div class="card kpi"><div class="lbl">Taxa d'estalvi</div><div class="val" style="color:var(--good)">${inc ? pct(sav / inc) : '—'}</div></div>
+  <div class="card board">
+    <div class="hero-row">
+      <section class="hero">
+        <div class="top-l"><span>${isCur ? 'Saldo de la compte' : 'Saldo a 31/12/' + y}</span></div>
+        <div class="big ${bal < 0 ? 'neg' : ''}">${fmt(bal)}</div>
+        <div class="chips">${contrib.map(c => `<span class="chip">${esc(c.m.name)} ${totC ? pct(c.v / totC) : '—'}</span>`).join('')}</div>
+      </section>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="lbl">Ingressos</div><div class="val" style="color:var(--income)">${fmt0(inc)}</div><div class="sub">${fmt0(inc / nm)}/mes</div></div>
+        <div class="kpi"><div class="lbl">Despeses</div><div class="val" style="color:var(--expense)">${fmt0(exp)}</div><div class="sub">${fmt0(exp / nm)}/mes</div></div>
+        <div class="kpi"><div class="lbl">Estalvi</div><div class="val ${sav < 0 ? 'neg' : ''}">${fmt0(sav)}</div><div class="sub">${fmt0(sav / nm)}/mes</div></div>
+        <div class="kpi"><div class="lbl">Taxa d'estalvi</div><div class="val" style="color:var(--good)">${inc ? pct(sav / inc) : '—'}</div></div>
+      </div>
     </div>
-  </div>
-  <div class="grid cols2">
-    <div class="card"><h3>Flux mensual ${legendHTML([['Ingressos', css('--income')], ['Despeses', css('--expense')]]).replace('class="legend"', 'class="legend" style="margin:0;font-weight:500"')}</h3><div class="chart-box"><canvas id="cMonths"></canvas></div></div>
-    <div class="card"><h3>On van els diners</h3>${catListHTML(byCategory(yt.filter(t => t.kind === 'expense'), 7))}</div>
-  </div>
-  <div class="grid cols2">
-    <div class="card"><h3>Evolució del saldo <small>a final de mes</small></h3><div class="chart-box sm"><canvas id="cBal"></canvas></div></div>
-    <div class="card"><h3>Aportacions per persona</h3>
-      <div class="clist">${contrib.map(c => `<div class="citem"><div class="body"><div class="row"><span class="pill"><span class="dot" style="background:${c.m.color}"></span>${esc(c.m.name)}</span><span class="num">${fmt(c.v)} <span class="muted">· ${totC ? pct(c.v / totC) : '—'}</span></span></div>
-      <div class="bar"><span style="width:${totC ? c.v / totC * 100 : 0}%;background:${c.m.color}"></span></div></div></div>`).join('')}</div>
-      ${contrib.length === 2 && totC ? `<p class="muted" style="font-size:13px;margin:16px 0 0">Diferència: ${fmt(Math.abs(contrib[0].v - contrib[1].v))} ${contrib[0].v !== contrib[1].v ? 'més de ' + esc((contrib[0].v > contrib[1].v ? contrib[0] : contrib[1]).m.name) : ''}</p>` : ''}
+    <div class="tiles">
+      ${tile('flux', 'Flux mensual', `${legendHTML([['Ingressos', css('--income')], ['Despeses', css('--expense')]])}<div class="chart-box sm"><canvas id="cMonths"></canvas></div>`)}
+      ${tile('cats', 'On van els diners', catListHTML(byCategory(D.expL, 5)))}
+      ${tile('saldo', 'Evolució del saldo', `<div class="chart-box sm"><canvas id="cBal"></canvas></div>`)}
+      ${tile('aport', 'Aportacions per persona', `<div class="clist">${contrib.map(c => `<div class="citem"><div class="body"><div class="row"><span class="pill"><span class="dot" style="background:${c.m.color}"></span>${esc(c.m.name)}</span><span class="num">${fmt(c.v)}</span></div>
+        <div class="bar"><span style="width:${totC ? c.v / totC * 100 : 0}%;background:${c.m.color}"></span></div></div></div>`).join('')}</div>`)}
     </div>
-  </div>
-  <div class="card"><h3>Últims moviments <a href="#/mes" style="font-size:13px;font-weight:600">Veure mes a mes</a></h3>${moveListHTML(S.tx, 8)}</div>`;
+  </div>`;
 
-  chart('cMonths', { type: 'bar', data: { labels: MSHORT, datasets: [barDs('Ingressos', mi, css('--income')), barDs('Despeses', me, css('--expense'))] },
-    options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, tooltip: tip }, scales: { y: moneyAxis, x: catAxis } } });
-  const upto = isCur ? new Date().getMonth() + 1 : 12;
-  const bals = MSHORT.map((_, m) => m < upto ? balanceAt(lastDay(y, m)) : null);
-  chart('cBal', { type: 'line', data: { labels: MSHORT, datasets: [{ label: 'Saldo', data: bals, borderColor: css('--primary'), backgroundColor: css('--primary'), borderWidth: 2.5, pointRadius: 3, pointHoverRadius: 6, tension: .25 }] },
-    options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, tooltip: tip }, scales: { y: moneyAxis, x: catAxis } } });
-  bindTxClicks();
+  chart('cMonths', { type: 'bar', data: { labels: MSHORT, datasets: [barDs('Ingressos', mi, css('--income')), barDs('Despeses', me, css('--expense'))] }, options: barOpts() });
+  chart('cBal', { type: 'line', data: { labels: MSHORT, datasets: [{ label: 'Saldo', data: MSHORT.map((_, m) => m < upto ? balanceAt(lastDay(y, m)) : null), borderColor: css('--primary'), backgroundColor: css('--primary'), borderWidth: 2.5, pointRadius: 3, tension: .25 }] }, options: lineOpts() });
+  const pops = { flux: popFlux, cats: popCats, saldo: popSaldo, aport: popAport };
+  $$('[data-pop]').forEach(el => {
+    const go = () => pops[el.dataset.pop](resumData(S.year));
+    el.addEventListener('click', go);
+    el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  });
+}
+
+/* ---- pop-up: flux mensual */
+function popFlux(D) {
+  const { y, active, nm, mi, me, upto } = D;
+  const ti = sum(active, r => r.a), te = sum(active, r => r.b);
+  openPop({ title: 'Flux mensual', sub: String(y), render: () => {
+    if (!active.length) return '<div class="empty">Encara no hi ha moviments aquest any.</div>';
+    const withExp = active.filter(r => r.b).sort((a, b) => b.b - a.b);
+    const bySav = [...active].sort((a, b) => b.s - a.s), neg = active.filter(r => r.s < 0);
+    const t = [`Aquest any han entrat ${fmt(ti)} i han sortit ${fmt(te)}. De mitjana entren ${fmt0(ti / nm)} al mes i en surten ${fmt0(te / nm)}, així que cada mes us queden uns ${fmt0((ti - te) / nm)}.`];
+    if (withExp.length > 1) t.push(`El mes amb més despesa va ser ${withExp[0].n}, amb ${fmt(withExp[0].b)}. El de menys va ser ${withExp[withExp.length - 1].n}, amb ${fmt(withExp[withExp.length - 1].b)}.`);
+    t.push(`On més vau estalviar va ser ${bySav[0].n}, amb ${fmt(bySav[0].s)}.` + (neg.length ? ` Vau gastar més del que va entrar en aquests mesos: ${neg.map(r => r.n).join(', ')}.` : ' Cap mes no heu gastat més del que ha entrat.'));
+    return miniKpis([['Entrades', fmt(ti)], ['Sortides', fmt(te)], ['Diferència', fmt(ti - te), '', ti - te < 0 ? 'neg' : 'pos'], ['Despesa mitjana', fmt0(te / nm) + '/mes']])
+      + t.map(para).join('')
+      + `<h4>Per mes</h4>${legendHTML([['Ingressos', css('--income')], ['Despeses', css('--expense')]])}<div class="chart-box"><canvas id="pFlux"></canvas></div>
+      <h4>Acumulat de l'any</h4>${legendHTML([['Ingressos', css('--income')], ['Despeses', css('--expense')]])}<div class="chart-box sm"><canvas id="pCum"></canvas></div>
+      <h4>Detall per mes</h4><div class="table-wrap"><table><thead><tr><th>Mes</th><th class="r">Ingressos</th><th class="r">Despeses</th><th class="r">Diferència</th><th class="r">Taxa d'estalvi</th></tr></thead><tbody>
+      ${active.map(r => `<tr><td>${cap(r.n)}</td><td class="r">${fmt(r.a)}</td><td class="r">${fmt(r.b)}</td><td class="r ${r.s < 0 ? 'neg' : 'pos'}">${fmt(r.s)}</td><td class="r">${r.a ? pct(r.s / r.a) : '—'}</td></tr>`).join('')}
+      </tbody><tfoot><tr><td>Total</td><td class="r">${fmt(ti)}</td><td class="r">${fmt(te)}</td><td class="r">${fmt(ti - te)}</td><td class="r">${ti ? pct((ti - te) / ti) : '—'}</td></tr></tfoot></table></div>`;
+  }, after: () => {
+    if (!active.length) return;
+    pchart('pFlux', { type: 'bar', data: { labels: MSHORT, datasets: [barDs('Ingressos', mi, css('--income')), barDs('Despeses', me, css('--expense'))] }, options: barOpts() });
+    let a = 0, b = 0; const ca = mi.map((v, i) => i < upto ? (a += v) : null), cb = me.map((v, i) => i < upto ? (b += v) : null);
+    pchart('pCum', { type: 'line', data: { labels: MSHORT, datasets: [
+      { label: 'Ingressos', data: ca, borderColor: css('--income'), backgroundColor: css('--income'), borderWidth: 2.5, pointRadius: 2, tension: .25 },
+      { label: 'Despeses', data: cb, borderColor: css('--expense'), backgroundColor: css('--expense'), borderWidth: 2.5, pointRadius: 2, tension: .25 }] }, options: lineOpts() });
+  } });
+}
+
+/* ---- pop-up: on van els diners */
+function popCats(D) {
+  const { y, expL, nm } = D, te = sum(expL, t => t.amount);
+  const groups = catsOf('expense').map(c => ({ id: c.id, name: c.name, color: c.color, budget: Number(c.budget) || 0 }))
+    .concat([{ id: null, name: 'Sense categoria', color: '#64748b', budget: 0 }]);
+  const rows = groups.map(g => {
+    const l = expL.filter(t => g.id === null ? !catById(t.category_id) : t.category_id === g.id);
+    return { ...g, v: sum(l, t => t.amount), n: l.length, avg: sum(l, t => t.amount) / nm };
+  }).filter(r => r.v).sort((a, b) => b.v - a.v);
+  const fixed = sum(expL.filter(t => t.is_fixed), t => t.amount);
+  openPop({ title: 'On van els diners', sub: String(y), render: () => {
+    if (!rows.length) return '<div class="empty">Encara no hi ha despeses aquest any.</div>';
+    const top = rows[0], big = [...expL].sort((a, b) => b.amount - a.amount)[0];
+    const t = [`Aquest any heu gastat ${fmt(te)} en ${expL.length} moviments. On més gasteu és ${top.name}, amb ${fmt(top.v)}. Això és el ${pct(top.v / te)} del total, uns ${fmt0(top.avg)} al mes.`];
+    if (rows.length >= 3) t.push(`Les tres primeres categories (${rows.slice(0, 3).map(r => r.name).join(', ')}) sumen el ${pct(sum(rows.slice(0, 3), r => r.v) / te)} de tot el que gasteu.`);
+    t.push(`Les despeses fixes, les que es repeteixen cada mes, sumen ${fmt(fixed)} (${pct(fixed / te)}). Les variables sumen ${fmt(te - fixed)}.`);
+    const withB = rows.filter(r => r.budget), over = withB.filter(r => r.avg > r.budget);
+    t.push(!withB.length ? 'Encara no teniu pressupostos. Els podeu posar a Configuració.'
+      : over.length ? `De mitjana us passeu del pressupost a ${over.map(r => `${r.name} (${fmt0(r.avg)} de ${fmt0(r.budget)} al mes)`).join(', ')}.`
+      : 'De mitjana, totes les categories amb pressupost queden per sota.');
+    if (big) t.push(`La despesa més gran de l'any va ser ${esc(big.description || catName(big.category_id))}, de ${fmt(big.amount)}, el ${fmtDate(big.date)}.`);
+    const pie = rows.length > 7 ? rows.slice(0, 6).concat([{ name: 'Resta', color: '#64748b', v: sum(rows.slice(6), r => r.v) }]) : rows;
+    return miniKpis([['Total', fmt(te)], ['Al mes', fmt0(te / nm)], ['Fixes', fmt0(fixed), pct(fixed / te)], ['Variables', fmt0(te - fixed), pct((te - fixed) / te)]])
+      + t.map(para).join('')
+      + `<h4>Repartiment</h4>${donutHTML('pPie', pie)}
+      <h4>Fixes i variables per mes</h4>${legendHTML([['Fixes', css('--expense')], ['Variables', css('--variable')]])}<div class="chart-box sm"><canvas id="pFix"></canvas></div>
+      <h4>Totes les categories</h4><div class="table-wrap"><table><thead><tr><th>Categoria</th><th class="r">Total</th><th class="r">% del total</th><th class="r">Al mes</th><th class="r">Pressupost/mes</th><th class="r">Moviments</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td><span class="pill"><span class="dot" style="background:${r.color}"></span>${esc(r.name)}</span></td><td class="r">${fmt(r.v)}</td><td class="r">${pct(r.v / te)}</td>
+        <td class="r ${r.budget && r.avg > r.budget ? 'over' : ''}">${r.budget && r.avg > r.budget ? '⚠ ' : ''}${fmt0(r.avg)}</td><td class="r">${r.budget ? fmt0(r.budget) : '—'}</td><td class="r">${r.n}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  }, after: () => {
+    if (!rows.length) return;
+    donutChart('pPie', rows.length > 7 ? rows.slice(0, 6).concat([{ name: 'Resta', color: '#64748b', v: sum(rows.slice(6), r => r.v) }]) : rows);
+    const fx = Array(12).fill(0), vr = Array(12).fill(0);
+    expL.forEach(t => (t.is_fixed ? fx : vr)[Number(t.date.slice(5, 7)) - 1] += t.amount);
+    pchart('pFix', { type: 'bar', data: { labels: MSHORT, datasets: [{ ...barDs('Fixes', fx, css('--expense')), borderRadius: 0 }, barDs('Variables', vr, css('--variable'))] },
+      options: { ...barOpts(), scales: { y: { ...moneyAxis, stacked: true }, x: { ...catAxis, stacked: true } } } });
+  } });
+}
+
+/* ---- pop-up: evolució del saldo */
+function popSaldo(D) {
+  const { y, upto, mi, me, isCur } = D;
+  const start = balanceAt(`${y - 1}-12-31`);
+  const rows = MONTHS.slice(0, upto).map((n, i) => ({ n, ini: i ? balanceAt(lastDay(y, i - 1)) : start, a: mi[i], b: me[i], fi: balanceAt(lastDay(y, i)) }));
+  const now = isCur ? balanceAt(todayISO()) : rows[rows.length - 1].fi;
+  openPop({ title: 'Evolució del saldo', sub: String(y), render: () => {
+    const diff = now - start, mx = [...rows].sort((a, b) => b.fi - a.fi)[0], mn = [...rows].sort((a, b) => a.fi - b.fi)[0];
+    const avg = diff / Math.max(rows.length, 1);
+    const t = [`A 1 de gener la compte tenia ${fmt(start)} i ara en té ${fmt(now)}. Són ${fmt(Math.abs(diff))} ${diff >= 0 ? 'més' : 'menys'}${start > 0 ? ` (${diff >= 0 ? '+' : '−'}${pct(Math.abs(diff) / start)})` : ''}.`];
+    if (rows.length > 1) t.push(`El saldo més alt a final de mes va ser a ${mx.n}, amb ${fmt(mx.fi)}. El més baix va ser a ${mn.n}, amb ${fmt(mn.fi)}.`);
+    t.push(`De mitjana el saldo ${avg >= 0 ? 'puja' : 'baixa'} ${fmt0(Math.abs(avg))} cada mes.` + (isCur && upto < 12 ? ` Si seguiu així, a final d'any tindreu uns ${fmt0(now + avg * (12 - upto))}.` : ''));
+    t.push(`El càlcul parteix del saldo inicial de ${fmt(Number(S.settings.opening_balance))} el ${fmtDate(S.settings.opening_date)}. El podeu canviar a Configuració.`);
+    return miniKpis([['1 de gener', fmt(start)], [isCur ? 'Ara' : '31 de desembre', fmt(now)], ['Variació', `${diff >= 0 ? '+' : '−'}${fmt(Math.abs(diff))}`, '', diff < 0 ? 'neg' : 'pos'], ['Màxim', fmt(mx.fi), cap(mx.n)]])
+      + t.map(para).join('')
+      + `<h4>Saldo a final de mes</h4><div class="chart-box"><canvas id="pBal"></canvas></div>
+      <h4>Quant puja o baixa cada mes</h4><div class="chart-box sm"><canvas id="pVar"></canvas></div>
+      <h4>Detall per mes</h4><div class="table-wrap"><table><thead><tr><th>Mes</th><th class="r">Saldo inicial</th><th class="r">Entrades</th><th class="r">Sortides</th><th class="r">Saldo final</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td>${cap(r.n)}</td><td class="r">${fmt(r.ini)}</td><td class="r pos">+${fmt(r.a)}</td><td class="r">−${fmt(r.b)}</td><td class="r"><strong>${fmt(r.fi)}</strong></td></tr>`).join('')}
+      </tbody></table></div>`;
+  }, after: () => {
+    pchart('pBal', { type: 'line', data: { labels: rows.map(r => r.n.slice(0, 3)), datasets: [{ label: 'Saldo', data: rows.map(r => r.fi), borderColor: css('--primary'), backgroundColor: css('--primary'), borderWidth: 2.5, pointRadius: 3, tension: .25 }] }, options: lineOpts() });
+    const v = rows.map(r => Math.round((r.fi - r.ini) * 100) / 100);
+    pchart('pVar', { type: 'bar', data: { labels: rows.map(r => r.n.slice(0, 3)), datasets: [{ ...barDs('Variació', v, v.map(x => x < 0 ? css('--bad') : css('--good'))), maxBarThickness: 16 }] }, options: barOpts() });
+  } });
+}
+
+/* ---- pop-up: aportacions per persona */
+function popAport(D) {
+  const { y, incL, nm, upto } = D;
+  const per = S.members.map(m => {
+    const l = incL.filter(t => t.member_id === m.id).sort((a, b) => b.date.localeCompare(a.date));
+    return { m, l, v: sum(l, t => t.amount) };
+  });
+  const tot = sum(per, p => p.v), otherL = incL.filter(t => !t.member_id), other = sum(otherL, t => t.amount);
+  openPop({ title: 'Aportacions per persona', sub: String(y), render: () => {
+    if (!incL.length) return '<div class="empty">Encara no hi ha ingressos aquest any.</div>';
+    const t = [];
+    if (per.length === 2 && tot) {
+      const [a, b] = per, d = Math.abs(a.v - b.v);
+      t.push(`${esc(a.m.name)} ha aportat ${fmt(a.v)} (${pct(a.v / tot)}) i ${esc(b.m.name)} ${fmt(b.v)} (${pct(b.v / tot)}).`);
+      t.push(d < 0.01 ? 'Heu aportat exactament el mateix.' : `${esc((a.v > b.v ? a : b).m.name)} ha posat ${fmt(d)} més. Perquè quedi igualat, ${esc((a.v > b.v ? b : a).m.name)} hauria d'aportar ${fmt(d)}.`);
+    }
+    if (other) {
+      const cats = [...new Set(otherL.map(t => catName(t.category_id)))];
+      t.push(`A més, han entrat ${fmt(other)} que no són aportacions de cap de vosaltres (${cats.map(esc).join(', ')}).`);
+    }
+    return `<div class="pcards">${per.map(p => `<div class="pcard"><div class="pill"><span class="dot" style="background:${p.m.color}"></span><strong>${esc(p.m.name)}</strong></div>
+        <div class="val">${fmt(p.v)}</div>
+        <dl><dt>Del total</dt><dd>${tot ? pct(p.v / tot) : '—'}</dd><dt>Aportacions</dt><dd>${p.l.length}</dd><dt>Al mes</dt><dd>${fmt0(p.v / nm)}</dd>
+        <dt>Última</dt><dd>${p.l[0] ? `${fmt(p.l[0].amount)}, ${fmtDate(p.l[0].date)}` : '—'}</dd></dl></div>`).join('')}</div>`
+      + t.map(para).join('')
+      + `<h4>Per mes</h4>${legendHTML(per.map(p => [p.m.name, p.m.color]))}<div class="chart-box"><canvas id="pAp"></canvas></div>
+      <h4>Acumulat de l'any</h4>${legendHTML(per.map(p => [p.m.name, p.m.color]))}<div class="chart-box sm"><canvas id="pApC"></canvas></div>
+      <h4>Detall per mes</h4><div class="table-wrap"><table><thead><tr><th>Mes</th>${per.map(p => `<th class="r">${esc(p.m.name)}</th>`).join('')}${other ? '<th class="r">Altres</th>' : ''}<th class="r">Total</th></tr></thead><tbody>
+      ${MONTHS.slice(0, upto).map((n, i) => {
+        const inM = l => sum(l.filter(t => Number(t.date.slice(5, 7)) - 1 === i), t => t.amount);
+        const vals = per.map(p => inM(p.l)), o = inM(otherL);
+        return vals.some(Boolean) || o ? `<tr><td>${cap(n)}</td>${vals.map(v => `<td class="r">${fmt(v)}</td>`).join('')}${other ? `<td class="r">${fmt(o)}</td>` : ''}<td class="r"><strong>${fmt(sum(vals) + o)}</strong></td></tr>` : '';
+      }).join('')}
+      </tbody></table></div>`;
+  }, after: () => {
+    if (!incL.length) return;
+    const inM = (l, i) => sum(l.filter(t => Number(t.date.slice(5, 7)) - 1 === i), t => t.amount);
+    pchart('pAp', { type: 'bar', data: { labels: MSHORT, datasets: per.map(p => barDs(p.m.name, MSHORT.map((_, i) => inM(p.l, i)), p.m.color)) }, options: barOpts() });
+    pchart('pApC', { type: 'line', data: { labels: MSHORT, datasets: per.map(p => { let acc = 0; return { label: p.m.name, data: MSHORT.map((_, i) => i < upto ? (acc += inM(p.l, i)) : null), borderColor: p.m.color, backgroundColor: p.m.color, borderWidth: 2.5, pointRadius: 2, tension: .25 }; }) }, options: lineOpts() });
+  } });
 }
 
 /* ---------- DESPESES / INGRESSOS ---------- */
 function viewList(kind) {
   const key = kind === 'expense' ? 'despeses' : 'ingressos';
-  const F = S.f[key], y = S.year;
+  const F = S.f[key];
+  if (F.m == null) F.m = String(S.year === new Date().getFullYear() ? new Date().getMonth() : 11);
+  const y = S.year;
   const isExp = kind === 'expense';
   let list = yearTx(y).filter(t => t.kind === kind);
   const all = list;
@@ -321,9 +470,11 @@ function viewList(kind) {
 
   $('#view').innerHTML = `
   <div class="page-head"><h2>${isExp ? 'Despeses' : 'Ingressos'}</h2>
-    <button class="btn primary" id="addHere">+ Afegir ${isExp ? 'despesa' : 'ingrés'}</button></div>
+    <div class="month-nav"><button class="btn" id="mPrev" aria-label="Mes anterior">‹</button>
+      <select id="fM" aria-label="Mes">${MONTHS.map((n, i) => `<option value="${i}" ${String(i) === String(F.m) ? 'selected' : ''}>${cap(n)} ${y}</option>`).join('')}<option value="all" ${F.m === 'all' ? 'selected' : ''}>Tot l'any ${y}</option></select>
+      <button class="btn" id="mNext" aria-label="Mes següent">›</button>
+      <button class="btn primary" id="addHere">+ Afegir ${isExp ? 'despesa' : 'ingrés'}</button></div></div>
   <div class="filters">
-    <select id="fM"><option value="all">Tot l'any ${y}</option>${MONTHS.map((n, i) => `<option value="${i}" ${String(i) === String(F.m) ? 'selected' : ''}>${n[0].toUpperCase() + n.slice(1)}</option>`).join('')}</select>
     <select id="fC"><option value="all">Totes les categories</option>${catsOf(kind).map(c => `<option value="${c.id}" ${String(c.id) === F.c ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="none" ${F.c === 'none' ? 'selected' : ''}>Sense categoria</option></select>
     <select id="fP"><option value="all">Totes les persones</option>${S.members.map(m => `<option value="${m.id}" ${String(m.id) === F.p ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}<option value="none" ${F.p === 'none' ? 'selected' : ''}>Sense persona</option></select>
     <input type="search" id="fQ" placeholder="Cercar descripció…" value="${esc(F.q)}">
@@ -362,6 +513,13 @@ function viewList(kind) {
 
   const upd = () => route();
   $('#fM').onchange = e => { F.m = e.target.value; upd(); };
+  const step = d => {
+    let m = F.m === 'all' ? (y === new Date().getFullYear() ? new Date().getMonth() : 11) : Number(F.m) + d, yy = y;
+    if (m < 0) { m = 11; yy--; } else if (m > 11) { m = 0; yy++; }
+    S.year = yy; F.m = String(m); fillYears(); upd();
+  };
+  $('#mPrev').onclick = () => step(-1);
+  $('#mNext').onclick = () => step(1);
   $('#fC').onchange = e => { F.c = e.target.value; upd(); };
   $('#fP').onchange = e => { F.p = e.target.value; upd(); };
   let qt; $('#fQ').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; upd(); setTimeout(() => { const i = $('#fQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 350); };
@@ -434,7 +592,8 @@ function viewMes() {
   </div>
   <div class="grid cols2e">
     <div class="card"><h3>Despeses per categoria</h3><div class="chart-box"><canvas id="cMC"></canvas></div></div>
-    <div class="card"><h3>Moviments del mes</h3><div style="max-height:360px;overflow:auto">${moveListHTML(mt)}</div></div>
+    <div class="card"><h3>Moviments del mes</h3>${moveListHTML(mt.slice(0, 10))}
+      ${mt.length ? `<div class="actions" style="margin-top:12px"><button class="btn" id="allMoves">Veure tots els moviments (${mt.length})</button></div>` : ''}</div>
   </div>
   <div class="card" style="margin-bottom:16px"><h3>Resum anual ${y}</h3><div class="table-wrap"><table>
     <thead><tr><th>Mes</th><th class="r">Ingressos</th><th class="r">Despeses</th><th class="r">Estalvi</th><th class="r hide-sm">Saldo final</th></tr></thead><tbody>
@@ -453,7 +612,20 @@ function viewMes() {
   $('#mPrev').onclick = () => { if (S.month === 0) { S.month = 11; S.year--; fillYears(); } else S.month--; route(); };
   $('#mNext').onclick = () => { if (S.month === 11) { S.month = 0; S.year++; fillYears(); } else S.month++; route(); };
   $$('[data-m]').forEach(tr => tr.onclick = () => { S.month = Number(tr.dataset.m); route(); scrollTo({ top: 0, behavior: 'smooth' }); });
+  if ($('#allMoves')) $('#allMoves').onclick = () => popMonthMoves(y, m);
   bindTxClicks();
+}
+function popMonthMoves(y, m) {
+  openPop({ title: 'Moviments de ' + MONTHS[m], sub: String(y), render: () => {
+    const mt = monthTx(y, m), inc = mt.filter(t => t.kind === 'income'), exp = mt.filter(t => t.kind === 'expense');
+    return miniKpis([['Ingressos', fmt(sum(inc, t => t.amount)), inc.length + ' moviments'], ['Despeses', fmt(sum(exp, t => t.amount)), exp.length + ' moviments']])
+      + moveListHTML(mt);
+  }, after: root => {
+    $$('[data-tx]', root).forEach(el => {
+      const go = () => { const t = S.tx.find(x => x.id == el.dataset.tx); closePop(); openTx(t); };
+      el.addEventListener('click', go); el.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    });
+  }, wide: false });
 }
 
 /* ---------- TRANSACTION DIALOG ---------- */
@@ -677,62 +849,20 @@ async function doImport() {
 }
 
 /* ---------- CONFIG ---------- */
-function viewConfig() {
-  const catRows = kind => catsOf(kind).map(c => `
-    <div class="cfg-row" data-cat="${c.id}">
-      <input type="color" value="${c.color}" data-f="color" aria-label="Color">
+function catEditorHTML(kind) {
+  return `${kind === 'expense' ? '<p class="muted" style="font-size:13px;margin:0 0 12px">Color · nom · pressupost mensual · fixa. "Fixa" marca per defecte les despeses noves d\'aquesta categoria com a fixes.</p>' : ''}
+  <div>${catsOf(kind).map(c => `
+    <div class="cfg-row ${kind === 'income' ? 'inc' : ''}" data-cat="${c.id}">
+      <input type="color" value="${c.color}" data-f="color" aria-label="Color de ${esc(c.name)}">
       <input value="${esc(c.name)}" data-f="name" aria-label="Nom">
-      ${kind === 'expense' ? `<input type="text" inputmode="decimal" placeholder="Pressupost/mes" value="${c.budget ?? ''}" data-f="budget" aria-label="Pressupost mensual">
-      <label class="fx"><input type="checkbox" data-f="is_fixed" ${c.is_fixed ? 'checked' : ''}> fixa</label>` : '<span></span><span></span>'}
-      <button class="btn ghost sm danger" data-del="${c.id}" title="Esborrar">✕</button>
-    </div>`).join('');
-  const ruleRows = S.rules.map(r => `
-    <div class="rule-row"><span><code>${esc(r.pattern)}</code></span>
-      <span class="pill"><span class="dot" style="background:${catColor(r.category_id)}"></span>${esc(catName(r.category_id))}</span>
-      <span class="muted rm">${esc(memById(r.member_id)?.name || '')}</span>
-      <button class="btn ghost sm danger" data-delrule="${r.id}">✕</button></div>`).join('');
-
-  $('#view').innerHTML = `
-  <div class="page-head"><h2>Configuració</h2></div>
-  <div class="grid cols2e">
-    <div class="card"><h3>Categories de despesa <small>color · nom · pressupost mensual · fixa</small></h3>
-      <div id="catsE">${catRows('expense')}</div>
-      <div class="form-inline" style="margin-top:12px"><label>Nova categoria<input id="newCatE" placeholder="Nom"></label><button class="btn" id="addCatE">Afegir</button></div>
-      <p class="muted" style="font-size:13px;margin:12px 0 0">"Fixa" marca per defecte les despeses noves d'aquesta categoria com a fixes.</p>
-    </div>
-    <div class="grid" style="gap:16px;align-content:start">
-      <div class="card"><h3>Categories d'ingrés</h3><div id="catsI">${catRows('income')}</div>
-        <div class="form-inline" style="margin-top:12px"><label>Nova categoria<input id="newCatI" placeholder="Nom"></label><button class="btn" id="addCatI">Afegir</button></div></div>
-      <div class="card"><h3>Persones i usuaris <small>nom · usuari per entrar</small></h3>${S.members.map(m => `
-        <div class="cfg-row" style="grid-template-columns:48px minmax(0,1fr) minmax(0,1fr) auto" data-mem="${m.id}">
-          <input type="color" value="${m.color || '#257de0'}" data-f="color" aria-label="Color">
-          <input value="${esc(m.name)}" data-f="name" aria-label="Nom" title="Nom que surt a la web">
-          <input value="${esc(m.username || '')}" data-f="username" aria-label="Usuari" title="Usuari per entrar" autocapitalize="none">
-          <button class="btn sm" data-pw="${m.id}">Contrasenya</button></div>`).join('')}
-        <p class="muted" style="font-size:13px;margin:12px 0 0">L'usuari per entrar no pot tenir espais. Majúscules i minúscules compten igual.</p></div>
-      <div class="card"><h3>Saldo inicial</h3>
-        <div class="form-inline"><label>Saldo (€)<input id="opBal" inputmode="decimal" value="${String(S.settings.opening_balance).replace('.', ',')}"></label><label>A data de<input type="date" id="opDate" value="${S.settings.opening_date}"></label><button class="btn" id="saveOp">Desar</button></div>
-        <p class="muted" style="font-size:13px;margin:12px 0 0">El saldo que tenia la compte el dia indicat, abans de cap moviment. S'omple sol si importes un extracte amb columna de saldo.</p></div>
-    </div>
-  </div>
-  <div class="grid cols2e">
-    <div class="card"><h3>Regles d'importació <small>si el concepte conté… → categoria</small></h3>
-      <div class="form-inline" style="margin-bottom:12px">
-        <label>El concepte conté<input id="rPat" placeholder="p. ex. MERCADONA o el nom de qui transfereix"></label>
-        <label>Categoria<select id="rCat">${['expense', 'income'].map(k => `<optgroup label="${k === 'expense' ? 'Despeses' : 'Ingressos'}">${catsOf(k).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
-        <label>Persona<select id="rMem"><option value="">—</option>${S.members.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label>
-        <button class="btn" id="addRule">Afegir</button></div>
-      <p class="muted" style="font-size:13px;margin:0 0 12px">Consell: crea una regla amb el nom que surt a les transferències de cadascú (p. ex. "TRANSF. DE JUAN") → Aportació + persona.</p>
-      <div style="max-height:360px;overflow:auto">${ruleRows || '<div class="empty">Sense regles</div>'}</div>
-      <div class="actions" style="margin-top:12px"><span class="sp"></span><button class="btn sm" id="reapply">Tornar a aplicar regles als moviments importats</button></div>
-    </div>
-    <div class="grid" style="gap:16px;align-content:start">
-      <div class="card"><h3>Còpia de seguretat</h3><button class="btn" id="exportX">Descarregar Excel</button></div>
-    </div>
-  </div>`;
-
-  // categories
-  $$('[data-cat]').forEach(row => {
+      ${kind === 'expense' ? `<input type="text" inputmode="decimal" placeholder="Pressupost/mes" value="${c.budget ?? ''}" data-f="budget" aria-label="Pressupost mensual de ${esc(c.name)}">
+      <label class="fx"><input type="checkbox" data-f="is_fixed" ${c.is_fixed ? 'checked' : ''}> fixa</label>` : ''}
+      <button class="btn ghost sm danger" data-del="${c.id}" aria-label="Esborrar ${esc(c.name)}">✕</button>
+    </div>`).join('')}</div>
+  <div class="form-inline" style="margin-top:16px"><label>Nova categoria<input id="newCat" placeholder="Nom"></label><button class="btn" id="addCat">Afegir</button></div>`;
+}
+function bindCatEditor(root, kind, redraw) {
+  $$('[data-cat]', root).forEach(row => {
     const id = Number(row.dataset.cat);
     $$('[data-f]', row).forEach(inp => inp.addEventListener('change', async () => {
       const f = inp.dataset.f; let v = inp.type === 'checkbox' ? inp.checked : inp.value;
@@ -743,23 +873,113 @@ function viewConfig() {
       Object.assign(catById(id), { [f]: v }); toast('Desat');
     }));
   });
-  $$('[data-del]').forEach(b => b.onclick = async () => {
+  $$('[data-del]', root).forEach(b => b.onclick = async () => {
     const id = Number(b.dataset.del), n = S.tx.filter(t => t.category_id === id).length;
     if (!confirm(`Esborrar la categoria "${catName(id)}"?${n ? `\n${n} moviments quedaran "Sense categoria".` : ''}`)) return;
     const { error } = await sb.from('categories').delete().eq('id', id);
     if (error) return fail(error);
     S.cats = S.cats.filter(c => c.id !== id); S.tx.forEach(t => { if (t.category_id === id) t.category_id = null; }); S.rules = S.rules.filter(r => r.category_id !== id);
-    route();
+    redraw();
   });
-  const addCat = async (kind, inputId) => {
-    const name = $(inputId).value.trim(); if (!name) return;
+  const add = async () => {
+    const name = $('#newCat', root).value.trim(); if (!name) return;
     const palette = ['#60a5fa', '#34d399', '#f59e0b', '#f472b6', '#a78bfa', '#fb7185', '#22d3ee', '#facc15'];
     const { data, error } = await sb.from('categories').insert({ name, kind, color: palette[catsOf(kind).length % 8], sort: 100 + catsOf(kind).length }).select().single();
     if (error) return fail(error);
-    S.cats.push(data); route();
+    S.cats.push(data); redraw(); toast('Categoria afegida');
   };
-  $('#addCatE').onclick = () => addCat('expense', '#newCatE');
-  $('#addCatI').onclick = () => addCat('income', '#newCatI');
+  $('#addCat', root).onclick = add;
+  $('#newCat', root).onkeydown = e => { if (e.key === 'Enter') add(); };
+}
+function rulesEditorHTML() {
+  return `<div class="form-inline" style="margin-bottom:12px">
+      <label>El concepte conté<input id="rPat" placeholder="p. ex. MERCADONA"></label>
+      <label>Categoria<select id="rCat">${['expense', 'income'].map(k => `<optgroup label="${k === 'expense' ? 'Despeses' : 'Ingressos'}">${catsOf(k).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
+      <label>Persona<select id="rMem"><option value="">—</option>${S.members.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label>
+      <button class="btn" id="addRule">Afegir</button></div>
+    <p class="muted" style="font-size:13px;margin:0 0 12px">Per a les aportacions, crea una regla amb el nom que surt a la transferència de cadascú i tria Aportació i la persona.</p>
+    <input type="search" id="rQ" placeholder="Cercar regla" aria-label="Cercar regla" style="margin-bottom:8px">
+    <div id="rList">${S.rules.map(r => `
+      <div class="rule-row" data-q="${esc(norm(r.pattern + ' ' + catName(r.category_id)))}"><span><code>${esc(r.pattern)}</code></span>
+        <span class="pill"><span class="dot" style="background:${catColor(r.category_id)}"></span>${esc(catName(r.category_id))}</span>
+        <span class="muted rm">${esc(memById(r.member_id)?.name || '')}</span>
+        <button class="btn ghost sm danger" data-delrule="${r.id}" aria-label="Esborrar la regla ${esc(r.pattern)}">✕</button></div>`).join('') || '<div class="empty">Sense regles</div>'}</div>
+    <div class="actions" style="margin-top:16px"><span class="sp"></span><button class="btn sm" id="reapply">Tornar a aplicar les regles als moviments importats</button></div>`;
+}
+function bindRulesEditor(root, redraw) {
+  $('#addRule', root).onclick = async () => {
+    const pattern = $('#rPat', root).value.trim(); if (!pattern) return toast('Escriu el text a buscar');
+    const { data, error } = await sb.from('rules').insert({ pattern, category_id: Number($('#rCat', root).value), member_id: $('#rMem', root).value ? Number($('#rMem', root).value) : null }).select().single();
+    if (error) return fail(error);
+    S.rules.push(data); redraw(); toast('Regla afegida');
+  };
+  $('#rQ', root).oninput = e => { const q = norm(e.target.value); $$('.rule-row', root).forEach(r => r.classList.toggle('hidden', !!q && !r.dataset.q.includes(q))); };
+  $$('[data-delrule]', root).forEach(b => b.onclick = async () => {
+    const id = Number(b.dataset.delrule);
+    const { error } = await sb.from('rules').delete().eq('id', id);
+    if (error) return fail(error);
+    S.rules = S.rules.filter(r => r.id !== id); redraw();
+  });
+  $('#reapply', root).onclick = async () => {
+    const changes = [];
+    S.tx.filter(t => t.source === 'import').forEach(t => {
+      const r = matchRule(t.description, t.kind); if (!r) return;
+      const upd = {};
+      if (catById(r.category_id)?.kind === t.kind && r.category_id !== t.category_id) upd.category_id = r.category_id;
+      if (r.member_id && r.member_id !== t.member_id) upd.member_id = r.member_id;
+      if (Object.keys(upd).length) changes.push([t, upd]);
+    });
+    if (!changes.length) return toast('No hi ha res a canviar');
+    if (!confirm(`S'actualitzaran ${changes.length} moviments importats. Continuar?`)) return;
+    for (const [t, upd] of changes) {
+      const { error } = await sb.from('transactions').update(upd).eq('id', t.id);
+      if (error) return fail(error);
+      Object.assign(t, upd);
+    }
+    toast(`${changes.length} moviments actualitzats`);
+  };
+}
+function chipsHTML(list) {
+  return `<div class="chiplist">${list.map(c => `<span class="pill"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</span>`).join('')}</div>`;
+}
+
+function viewConfig() {
+  const eC = catsOf('expense'), iC = catsOf('income'), totB = sum(eC, c => c.budget);
+  $('#view').innerHTML = `
+  <div class="page-head"><h2>Configuració</h2></div>
+  <div class="grid cols2e">
+    <div class="grid" style="gap:16px;align-content:start">
+      <div class="card"><h3>Categories de despesa <small>${eC.length}</small></h3>
+        ${totB ? `<p class="muted" style="font-size:13px;margin:-8px 0 12px">Pressupost total: ${fmt0(totB)} al mes</p>` : ''}
+        ${chipsHTML(eC)}<div class="actions" style="margin-top:16px"><button class="btn" data-open="catE">Editar categories de despesa</button></div></div>
+      <div class="card"><h3>Categories d'ingrés <small>${iC.length}</small></h3>
+        ${chipsHTML(iC)}<div class="actions" style="margin-top:16px"><button class="btn" data-open="catI">Editar categories d'ingrés</button></div></div>
+      <div class="card"><h3>Regles d'importació <small>${S.rules.length}</small></h3>
+        <p class="muted" style="font-size:13px;margin:-8px 0 12px">Si el concepte d'un moviment importat conté un text, li posen la categoria i la persona.</p>
+        <div class="actions"><button class="btn" data-open="rules">Gestionar les regles</button></div></div>
+    </div>
+    <div class="grid" style="gap:16px;align-content:start">
+      <div class="card"><h3>Persones i usuaris <small>nom · usuari per entrar</small></h3>${S.members.map(m => `
+        <div class="cfg-row" style="grid-template-columns:48px minmax(0,1fr) minmax(0,1fr) auto" data-mem="${m.id}">
+          <input type="color" value="${m.color || '#60a5fa'}" data-f="color" aria-label="Color de ${esc(m.name)}">
+          <input value="${esc(m.name)}" data-f="name" aria-label="Nom" title="Nom que surt a la web">
+          <input value="${esc(m.username || '')}" data-f="username" aria-label="Usuari per entrar" autocapitalize="none">
+          <button class="btn sm" data-pw="${m.id}">Contrasenya</button></div>`).join('')}
+        <p class="muted" style="font-size:13px;margin:12px 0 0">L'usuari per entrar no pot tenir espais. Majúscules i minúscules compten igual.</p></div>
+      <div class="card"><h3>Saldo inicial</h3>
+        <div class="form-inline"><label>Saldo (€)<input id="opBal" inputmode="decimal" value="${String(S.settings.opening_balance).replace('.', ',')}"></label><label>A data de<input type="date" id="opDate" value="${S.settings.opening_date}"></label><button class="btn" id="saveOp">Desar</button></div>
+        <p class="muted" style="font-size:13px;margin:12px 0 0">El saldo que tenia la compte el dia indicat, abans de cap moviment. S'omple sol si importes un extracte amb columna de saldo.</p></div>
+      <div class="card"><h3>Còpia de seguretat</h3><button class="btn" id="exportX">Descarregar Excel</button></div>
+    </div>
+  </div>`;
+
+  // pop-ups
+  const opens = {
+    catE: () => openPop({ title: 'Categories de despesa', render: () => catEditorHTML('expense'), after: (r, d) => bindCatEditor(r, 'expense', d), onClose: route, wide: false }),
+    catI: () => openPop({ title: "Categories d'ingrés", render: () => catEditorHTML('income'), after: (r, d) => bindCatEditor(r, 'income', d), onClose: route, wide: false }),
+    rules: () => openPop({ title: "Regles d'importació", render: rulesEditorHTML, after: bindRulesEditor, onClose: route }),
+  };
+  $$('[data-open]').forEach(b => b.onclick = opens[b.dataset.open]);
   // members
   $$('[data-mem]').forEach(row => {
     const id = Number(row.dataset.mem);
@@ -784,37 +1004,6 @@ function viewConfig() {
     const { error } = await sb.from('settings').update(row).eq('id', 1);
     if (error) return fail(error);
     Object.assign(S.settings, row); fillYears(); toast('Saldo inicial desat');
-  };
-  // rules
-  $('#addRule').onclick = async () => {
-    const pattern = $('#rPat').value.trim(); if (!pattern) return toast('Escriu el text a buscar');
-    const { data, error } = await sb.from('rules').insert({ pattern, category_id: Number($('#rCat').value), member_id: $('#rMem').value ? Number($('#rMem').value) : null }).select().single();
-    if (error) return fail(error);
-    S.rules.push(data); route(); toast('Regla afegida');
-  };
-  $$('[data-delrule]').forEach(b => b.onclick = async () => {
-    const id = Number(b.dataset.delrule);
-    const { error } = await sb.from('rules').delete().eq('id', id);
-    if (error) return fail(error);
-    S.rules = S.rules.filter(r => r.id !== id); route();
-  });
-  $('#reapply').onclick = async () => {
-    const changes = [];
-    S.tx.filter(t => t.source === 'import').forEach(t => {
-      const r = matchRule(t.description, t.kind); if (!r) return;
-      const upd = {};
-      if (catById(r.category_id)?.kind === t.kind && r.category_id !== t.category_id) upd.category_id = r.category_id;
-      if (r.member_id && r.member_id !== t.member_id) upd.member_id = r.member_id;
-      if (Object.keys(upd).length) changes.push([t, upd]);
-    });
-    if (!changes.length) return toast('No hi ha res a canviar');
-    if (!confirm(`S'actualitzaran ${changes.length} moviments importats. Continuar?`)) return;
-    for (const [t, upd] of changes) {
-      const { error } = await sb.from('transactions').update(upd).eq('id', t.id);
-      if (error) return fail(error);
-      Object.assign(t, upd);
-    }
-    toast(`${changes.length} moviments actualitzats`);
   };
   // password (per persona)
   $$('[data-pw]').forEach(b => b.onclick = async () => {
