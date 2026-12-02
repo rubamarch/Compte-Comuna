@@ -66,6 +66,17 @@ function toast(msg) {
 }
 function fail(e) { console.error(e); toast('Error: ' + (e?.message || e)); }
 
+/* ---------- pantalla i tàctil ---------- */
+const deskMQ = matchMedia('(min-width: 900px)');
+const isDesk = () => deskMQ.matches;
+deskMQ.addEventListener('change', () => { if (S.user) route(); });
+// cap camp de text no ha de suggerir valors escrits abans
+const noSuggest = root => (root.querySelectorAll ? root : document).querySelectorAll('input:not([type=password]):not([type=checkbox]):not([type=color]):not([type=file]), textarea').forEach(el => {
+  el.setAttribute('autocomplete', 'off'); el.setAttribute('autocorrect', 'off'); el.setAttribute('autocapitalize', el.id === 'lUser' ? 'none' : 'sentences'); el.setAttribute('spellcheck', 'false');
+});
+new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) { if (n.matches && n.matches('input,textarea')) noSuggest(n.parentElement || document); else noSuggest(n); } }))).observe(document.documentElement, { childList: true, subtree: true });
+noSuggest(document);
+
 /* ---------- data ---------- */
 // Un moviment d'una categoria de retorn (p. ex. "Retorn a Robert") no és una despesa:
 // es tracta com una aportació negativa d'aquella persona. L'original es guarda a t.raw per editar-lo.
@@ -211,6 +222,13 @@ function closePop() { if ($('#popDialog').open) $('#popDialog').close(); }
 $('#popClose').onclick = closePop;
 $('#popDialog').addEventListener('close', () => { lockBg(false); popCharts.forEach(c => c.destroy()); popCharts = []; const f = popOnClose; popOnClose = null; if (f) f(); });
 $('#popDialog').addEventListener('click', e => { if (e.target === e.currentTarget) closePop(); });
+(() => {
+  const d = $('#popDialog'); let y0 = null, dy = 0;
+  const start = e => { if (isDesk() || d.classList.contains('full')) return; if (e.target.closest('.pop-body') && $('#popBody').scrollTop > 0) return; y0 = e.touches[0].clientY; dy = 0; d.style.transition = 'none'; };
+  const move = e => { if (y0 == null) return; dy = Math.max(0, e.touches[0].clientY - y0); if (dy > 0) { d.style.transform = `translateY(${dy}px)`; if (e.cancelable && dy > 8) e.preventDefault(); } };
+  const end = () => { if (y0 == null) return; d.style.transition = 'transform .15s ease-out'; if (dy > 110) closePop(); d.style.transform = ''; y0 = null; };
+  d.addEventListener('touchstart', start, { passive: true }); d.addEventListener('touchmove', move, { passive: false }); d.addEventListener('touchend', end); d.addEventListener('touchcancel', end);
+})();
 const lineOpts = () => ({ maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, tooltip: tip }, scales: { y: moneyAxis, x: catAxis } });
 const barOpts = lineOpts;
 function para(t) { return `<p class="explain">${t}</p>`; }
@@ -328,6 +346,13 @@ function ringHTML(p) {
   return `<svg width="64" height="64" viewBox="0 0 36 36" role="img" aria-label="${pct(p)}"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--grid)" stroke-width="5"/>
     <circle cx="18" cy="18" r="15" fill="none" stroke="var(--good-bar)" stroke-width="5" stroke-linecap="round" stroke-dasharray="${f.toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 18 18)"/></svg>`;
 }
+// escriptori: barres verticals per mes amb el valor escrit en vertical
+function fluxColsHTML(rows) {
+  if (!rows.length) return '<div class="empty">Sense dades.</div>';
+  const max = Math.max(1, ...rows.flatMap(r => [r.a, r.b]));
+  const bar = (v, c, ink) => `<div class="fxb"><span class="fxv" style="color:${ink}">${v ? kfmt(v) : ''}</span><span class="fxr" style="height:${Math.max(0, v) / max * 100}%;background:${c}"></span></div>`;
+  return `<div class="fxcols">${rows.map(r => `<div class="fxc"><div class="fxbars">${bar(r.a, css('--income'), css('--income-ink'))}${bar(r.b, css('--expense'), css('--expense-ink'))}</div><span class="fxm">${MSHORT[r.i]}</span></div>`).join('')}</div>`;
+}
 // files per mes amb dues barres (o més) i el valor escrit
 function fluxRowsHTML(rows, series, withDiff) {
   if (!rows.length) return '<div class="empty">Sense dades.</div>';
@@ -379,7 +404,7 @@ function donutHTML(rows, center) {
   let acc = 0; const stops = rows.map(r => { const a = acc / tot * 360, b = (acc += r.v) / tot * 360; return `${r.color} ${a.toFixed(1)}deg ${Math.max(a, b - 1.5).toFixed(1)}deg, var(--surface) ${Math.max(a, b - 1.5).toFixed(1)}deg ${b.toFixed(1)}deg`; });
   return `<div class="donut" style="background:conic-gradient(${stops.join(',')})"><div>${center}</div></div>`;
 }
-function chips2x2(a, b, c, d) { return `<div class="ichips two">${a}${b}</div><div class="ichips two">${c}${d}</div>`; }
+function chips2x2(a, b, c, d) { return `<div class="ichips quad">${a}${b}${c}${d}</div>`; }
 function chipHTML(l, v, s = '', cls = '') { return `<div class="ichip ${cls}"><div class="l">${l}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`; }
 function catRows(expL, nm) {
   const groups = catsOf('expense').map(c => ({ id: c.id, name: c.name, color: c.color, budget: Number(c.budget) || 0 }))
@@ -428,7 +453,7 @@ function viewResum() {
   <div class="secs">
     <section class="card"><div class="sec-h"><h3>Flux mensual</h3>${det('flux')}</div>
       ${legendHTML([['Ingressos', css('--income')], ['Despeses', css('--expense')]])}
-      ${fluxRowsHTML(active.map(r => ({ ...r, label: MSHORT[r.i] })), [{ k: 'a', color: css('--income'), ink: css('--income-ink') }, { k: 'b', color: css('--expense'), ink: css('--expense-ink') }])}</section>
+      ${isDesk() ? fluxColsHTML(active) : fluxRowsHTML(active.map(r => ({ ...r, label: MSHORT[r.i] })), [{ k: 'a', color: css('--income'), ink: css('--income-ink') }, { k: 'b', color: css('--expense'), ink: css('--expense-ink') }])}</section>
     <section class="card"><div class="sec-h"><h3>Evolució del saldo</h3>${det('saldo')}</div>
       ${bals.length ? `<div class="sec-sub">De ${fmt0(balanceAt(`${y - 1}-12-31`))} a ${fmt0(bals[bals.length - 1])}</div>` : ''}
       ${lineHTML(bals, MSHORT.slice(0, upto).map(m => m.charAt(0).toUpperCase()), { values: false, axis: true, h: 170 })}</section>
@@ -541,8 +566,8 @@ function popKInc(D) {
     const worstI = D.active.filter(r => r.a).sort((a, b) => a.a - b.a)[0];
     return `${chips2x2(chipHTML('Total', fmt0(tot), '', 'blue'), chipHTML('Al mes', fmt0(tot / nm)),
       best ? chipHTML('Millor mes', cap(best.n), fmt0(best.a), 'green') : '', worstI ? chipHTML('Pitjor mes', cap(worstI.n), fmt0(worstI.a), 'orange') : '')}
-      <h4 class="tight">Per mes</h4>${colsHTML(monthItems(D, i => ({ parts: [{ v: mi[i], color: css('--income') }] })), { fill: true })}
-      <h4 class="tight">Qui ho aporta</h4><div class="compact">${catListHTML2(per.slice(0, 3), tot)}</div>`;
+      <div class="pcols"><div class="pc-a"><h4 class="tight">Per mes</h4>${colsHTML(monthItems(D, i => ({ parts: [{ v: mi[i], color: css('--income') }] })), { fill: true })}</div>
+      <div class="pc-b"><h4 class="tight">Qui ho aporta</h4><div class="compact">${catListHTML2(per.slice(0, 3), tot)}</div></div></div>`;
   } });
 }
 function popKExp(D) {
@@ -554,9 +579,9 @@ function popKExp(D) {
     const least = D.active.filter(r => r.b).sort((a, b) => a.b - b.b)[0];
     return `${chips2x2(chipHTML('Total', fmt0(tot), '', 'orange'), chipHTML('Al mes', fmt0(tot / nm)),
       least ? chipHTML('Millor mes', cap(least.n), fmt0(least.b), 'green') : '', most ? chipHTML('Pitjor mes', cap(most.n), fmt0(most.b), 'red') : '')}
-      <div class="h4row"><h4 class="tight">Per mes</h4>${legendHTML([['Fixes', css('--expense')], ['Variables', css('--variable')]])}</div>
-      ${colsHTML(monthItems(D, i => ({ parts: [{ v: fx[i], color: css('--expense') }, { v: me[i] - fx[i], color: css('--variable') }] })), { fill: true })}
-      <h4 class="tight">On més gasteu</h4><div class="compact">${catListHTML2(byCategory(expL, 50).filter(r => r.id !== 'altres').slice(0, 3), tot)}</div>`;
+      <div class="pcols"><div class="pc-a"><div class="h4row"><h4 class="tight">Per mes</h4>${legendHTML([['Fixes', css('--expense')], ['Variables', css('--variable')]])}</div>
+      ${colsHTML(monthItems(D, i => ({ parts: [{ v: fx[i], color: css('--expense') }, { v: me[i] - fx[i], color: css('--variable') }] })), { fill: true })}</div>
+      <div class="pc-b"><h4 class="tight">On més gasteu</h4><div class="compact">${catListHTML2(byCategory(expL, 50).filter(r => r.id !== 'altres').slice(0, isDesk() ? 6 : 3), tot)}</div></div></div>`;
   } });
 }
 function popKSav(D) {
@@ -620,23 +645,23 @@ function viewList(kind) {
   const fixed = sum(list.filter(t => t.is_fixed), t => t.amount);
   const periodLbl = F.m === 'all' ? y : MONTHS[F.m] + ' ' + y;
   const memberKPIs = S.members.map(m => [m, sum(list.filter(t => t.member_id === m.id), t => t.amount)]);
+  const fieldsHTML = `      <label>Categoria<select id="fC"><option value="all">Totes</option>${catsOf(kind).map(c => `<option value="${c.id}" ${String(c.id) === F.c ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="none" ${F.c === 'none' ? 'selected' : ''}>Sense categoria</option></select></label>
+      <label>Persona<select id="fP"><option value="all">Totes</option>${S.members.map(m => `<option value="${m.id}" ${String(m.id) === F.p ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}<option value="none" ${F.p === 'none' ? 'selected' : ''}>Sense persona</option></select></label>
+      <label>Descripció<input type="search" id="fQ" placeholder="p. ex. Mercadona" value="${esc(F.q)}"></label>
+`;
 
   $('#view').innerHTML = `
-  <div class="month-bar">
+  <div class="month-bar ${isDesk() ? 'desk' : ''}">
     <button class="btn arrow" id="mPrev" aria-label="Mes anterior">‹</button>
     <select id="fM" aria-label="Mes">${MONTHS.map((n, i) => `<option value="${i}" ${String(i) === String(F.m) ? 'selected' : ''}>${cap(n)}</option>`).join('')}<option value="all" ${F.m === 'all' ? 'selected' : ''}>Tot l'any</option></select>
     <button class="btn arrow" id="mNext" aria-label="Mes següent">›</button>
-    <button class="btn ${F.open || nF ? 'on' : ''}" id="fBtn" aria-expanded="${!!F.open}" aria-controls="fPanel">
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M4.5 8h7M7 12h2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Filtres${nF ? ' · ' + nF : ''}</button>
+    ${isDesk() ? `<div class="frow inline">${fieldsHTML}</div>${nF ? '<button class="btn ghost sm" id="fClear">Treure els filtres</button>' : ''}` : `<button class="btn ${F.open || nF ? 'on' : ''}" id="fBtn" aria-expanded="${!!F.open}" aria-controls="fPanel">
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M4.5 8h7M7 12h2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Filtres${nF ? ' · ' + nF : ''}</button>`}
   </div>
-  <div class="card filters ${F.open ? '' : 'hidden'}" id="fPanel">
-    <div class="frow">
-      <label>Categoria<select id="fC"><option value="all">Totes</option>${catsOf(kind).map(c => `<option value="${c.id}" ${String(c.id) === F.c ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="none" ${F.c === 'none' ? 'selected' : ''}>Sense categoria</option></select></label>
-      <label>Persona<select id="fP"><option value="all">Totes</option>${S.members.map(m => `<option value="${m.id}" ${String(m.id) === F.p ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}<option value="none" ${F.p === 'none' ? 'selected' : ''}>Sense persona</option></select></label>
-      <label>Descripció<input type="search" id="fQ" placeholder="p. ex. Mercadona" value="${esc(F.q)}"></label>
-    </div>
+  ${isDesk() ? '' : `<div class="card filters ${F.open ? '' : 'hidden'}" id="fPanel">
+    <div class="frow">${fieldsHTML}</div>
     ${nF ? '<div><button class="btn ghost sm" id="fClear">Treure els filtres</button></div>' : ''}
-  </div>
+  </div>`}
   <div class="grid kpis">
     ${kpi('Total · ' + periodLbl, `<span style="color:var(${isExp ? '--expense-ink' : '--income-ink'})">${fmt(total)}</span>`, list.length + ' moviments')}
     ${F.m === 'all' ? kpi('Mitjana mensual', fmt(total / nm), `sobre ${nm} ${nm === 1 ? 'mes' : 'mesos'}`) : kpi('% de l\'any', all.length ? pct(total / sum(all, t => t.amount)) : '—', 'del total ' + y)}
@@ -677,7 +702,7 @@ function viewList(kind) {
   };
   $('#mPrev').onclick = () => step(-1);
   $('#mNext').onclick = () => step(1);
-  $('#fBtn').onclick = () => { F.open = !F.open; upd(); };
+  if ($('#fBtn')) $('#fBtn').onclick = () => { F.open = !F.open; upd(); };
   $('#fC').onchange = e => { F.c = e.target.value; upd(); };
   $('#fP').onchange = e => { F.p = e.target.value; upd(); };
   if ($('#fClear')) $('#fClear').onclick = () => { F.c = 'all'; F.p = 'all'; F.q = ''; upd(); };
@@ -865,25 +890,40 @@ function viewMoves() {
   const catOpts = (kind, sel) => catsOf(kind).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + `<option value="" ${catById(sel) ? '' : 'selected'}>Sense categoria</option>`;
   const memOpts = sel => '<option value="">Ningú</option>' + S.members.map(m => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
   let lastDate = '';
-
-  $('#view').innerHTML = `
-  <div class="month-bar">
-    <select id="mvM" aria-label="Mes"><option value="all">Tot l'any ${y}</option>${MONTHS.map((n, i) => `<option value="${i}" ${String(i) === String(F.m) ? 'selected' : ''}>${cap(n)}</option>`).join('')}</select>
-    <button class="btn ${F.showF || nF ? 'on' : ''}" id="mvFBtn" aria-expanded="${!!F.showF}">
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M4.5 8h7M7 12h2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Filtres${nF ? ' · ' + nF : ''}</button>
-  </div>
-  <div class="card filters ${F.showF ? '' : 'hidden'}">
-    <div class="frow">
-      <label>Tipus<select id="mvK"><option value="all">Tots</option><option value="expense" ${F.k === 'expense' ? 'selected' : ''}>Despeses</option><option value="income" ${F.k === 'income' ? 'selected' : ''}>Ingressos</option></select></label>
+  const mvFieldsHTML = `      <label>Tipus<select id="mvK"><option value="all">Tots</option><option value="expense" ${F.k === 'expense' ? 'selected' : ''}>Despeses</option><option value="income" ${F.k === 'income' ? 'selected' : ''}>Ingressos</option></select></label>
       <label>Persona<select id="mvP"><option value="all">Totes</option>${S.members.map(m => `<option value="${m.id}" ${String(m.id) === F.p ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}<option value="none" ${F.p === 'none' ? 'selected' : ''}>Ningú</option></select></label>
       <label>Descripció<input type="search" id="mvQ" placeholder="p. ex. Mercadona" value="${esc(F.q)}"></label>
-    </div>
-    ${nF ? '<div><button class="btn ghost sm" id="mvClear">Treure els filtres</button></div>' : ''}
+`;
+  const quickOf = t => {
+    const used = {}; S.tx.forEach(x => { const r = rawOf(x); if (r.kind === rawOf(t).kind && catById(r.category_id)) used[r.category_id] = (used[r.category_id] || 0) + 1; });
+    return catsOf(rawOf(t).kind).filter(c => !c.return_member_id).sort((a, b) => (used[b.id] || 0) - (used[a.id] || 0)).slice(0, 6);
+  };
+  const deskTable = () => `<div class="table-wrap"><table class="mvtable"><thead><tr><th>#</th><th>Data</th><th>Descripció</th><th>Categoria</th><th>Persona</th><th>Fix</th><th class="r">Import</th></tr></thead><tbody>
+    ${shown.map((t, i) => { const pend = isPending(t), r = rawOf(t);
+      return `<tr class="mvt ${pend ? 'pending' : ''}" data-id="${t.id}">
+        <td><span class="mv-n">${i + 1}</span></td><td class="muted num">${fmtDate(t.date)}</td>
+        <td><button class="mv-t" data-full="${t.id}">${esc(t.description) || esc(catName(t.category_id))}</button>${t.ret ? ' <span class="tag">retorn</span>' : ''}</td>
+        <td><select data-f="category_id" aria-label="Categoria">${catOpts(r.kind, r.category_id)}</select></td>
+        <td><select data-f="member_id" aria-label="Persona">${memOpts(r.member_id)}</select></td>
+        <td><input type="checkbox" data-f="is_fixed" aria-label="Fix" ${t.is_fixed ? 'checked' : ''}></td>
+        <td class="r mv-amt ${amtPos(t) ? 'pos' : ''}">${amtTxt(t)}</td></tr>
+        ${pend ? `<tr class="mvq" data-id="${t.id}"><td></td><td colspan="6"><div class="mv-quick">${quickOf(t).map(c => `<button class="qcat" data-qcat="${c.id}"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</button>`).join('')}</div></td></tr>` : ''}`;
+    }).join('')}</tbody></table></div>`;
+
+  $('#view').innerHTML = `
+  <div class="month-bar ${isDesk() ? 'desk' : ''}">
+    <select id="mvM" aria-label="Mes"><option value="all">Tot l'any ${y}</option>${MONTHS.map((n, i) => `<option value="${i}" ${String(i) === String(F.m) ? 'selected' : ''}>${cap(n)}</option>`).join('')}</select>
+    ${isDesk() ? `<div class="frow inline">${mvFieldsHTML}</div>${nF ? '<button class="btn ghost sm" id="mvClear">Treure els filtres</button>' : ''}` : `<button class="btn ${F.showF || nF ? 'on' : ''}" id="mvFBtn" aria-expanded="${!!F.showF}">
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M4.5 8h7M7 12h2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Filtres${nF ? ' · ' + nF : ''}</button>`}
   </div>
+  ${isDesk() ? '' : `<div class="card filters ${F.showF ? '' : 'hidden'}">
+    <div class="frow">${mvFieldsHTML}</div>
+    ${nF ? '<div><button class="btn ghost sm" id="mvClear">Treure els filtres</button></div>' : ''}
+  </div>`}
   ${nPend || F.pend ? `<button class="pend-bar ${F.pend ? 'on' : ''}" id="mvPend">${F.pend ? 'Veure tots els moviments' : `<b>${nPend}</b> ${nPend === 1 ? 'moviment' : 'moviments'} sense categoria · Posar-los`}</button>` : ''}
   <div class="ichips three" style="margin-bottom:12px">${chipHTML('Moviments', String(list.length))}${chipHTML('Ingressos', fmt0(inc), '', 'blue')}${chipHTML('Despeses', fmt0(exp), '', 'orange')}</div>
   <div class="card mv-card">
-    ${shown.length ? shown.map((t, i) => {
+    ${shown.length && isDesk() ? deskTable() : shown.length ? shown.map((t, i) => {
       const head = t.date !== lastDate ? `<div class="mv-date">${fmtDate(t.date)}</div>` : ''; lastDate = t.date;
       const isInc = t.kind === 'income', open = F.open === t.id, who = memById(t.member_id)?.name;
       const pend = isPending(t);
@@ -909,7 +949,7 @@ function viewMoves() {
 
   const upd = () => { F.n = 80; F.open = null; route(); };
   $('#mvM').onchange = e => { F.m = e.target.value; upd(); };
-  $('#mvFBtn').onclick = () => { F.showF = !F.showF; route(); };
+  if ($('#mvFBtn')) $('#mvFBtn').onclick = () => { F.showF = !F.showF; route(); };
   $('#mvK').onchange = e => { F.k = e.target.value; upd(); };
   $('#mvP').onchange = e => { F.p = e.target.value; upd(); };
   if ($('#mvClear')) $('#mvClear').onclick = () => { F.k = 'all'; F.p = 'all'; F.q = ''; F.m = 'all'; upd(); };
@@ -918,7 +958,7 @@ function viewMoves() {
   if ($('#mvMore')) $('#mvMore').onclick = () => { F.n += 80; const y0 = scrollY; route(); scrollTo(0, y0); };
   $$('[data-tog]').forEach(b => b.onclick = () => { const id = Number(b.dataset.tog); F.open = F.open === id ? null : id; const y0 = scrollY; route(); scrollTo(0, y0); });
   $$('[data-full]').forEach(b => b.onclick = () => openTx(S.tx.find(t => t.id == b.dataset.full)));
-  $$('.mv.open').forEach(row => {
+  $$('.mv.open, .mvt, .mvq').forEach(row => {
     const t = rawOf(S.tx.find(x => x.id == row.dataset.id));
     const save = async (f, v) => {
       const { error } = await sb.from('transactions').update({ [f]: v }).eq('id', t.id);
