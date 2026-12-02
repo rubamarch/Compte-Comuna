@@ -67,6 +67,17 @@ function toast(msg) {
 function fail(e) { console.error(e); toast('Error: ' + (e?.message || e)); }
 
 /* ---------- data ---------- */
+// Un moviment d'una categoria de retorn (p. ex. "Retorn a Robert") no és una despesa:
+// es tracta com una aportació negativa d'aquella persona. L'original es guarda a t.raw per editar-lo.
+function derive(t0) {
+  const t = { ...t0, amount: Number(t0.amount) };
+  const c = catById(t.category_id);
+  if (t.kind === 'expense' && c && c.return_member_id) return { ...t, kind: 'income', amount: -t.amount, member_id: c.return_member_id, ret: true, raw: t };
+  return t;
+}
+const rawOf = t => (t && t.raw) || t;
+const amtTxt = t => { const v = t.kind === 'income' ? t.amount : -t.amount; return (v >= 0 ? '+' : '−') + fmt(Math.abs(v)); };
+const amtPos = t => t.kind === 'income' && t.amount > 0;
 async function loadAll() {
   const [m, c, r, s] = await Promise.all([
     sb.from('members').select('*').order('id'),
@@ -81,7 +92,7 @@ async function loadAll() {
   for (let from = 0; ; from += 1000) {
     const { data, error } = await sb.from('transactions').select('*').order('date', { ascending: false }).order('id', { ascending: false }).range(from, from + 999);
     if (error) throw error;
-    S.tx.push(...data.map(t => ({ ...t, amount: Number(t.amount) })));
+    S.tx.push(...data.map(derive));
     if (data.length < 1000) break;
   }
   S.me = S.members.find(x => x.user_id === S.user?.id) || null;
@@ -251,9 +262,9 @@ function moveListHTML(list, limit = 0) {
   const rows = limit ? list.slice(0, limit) : list;
   return `<div class="mlist">${rows.map(t => {
     const inc = t.kind === 'income', who = memById(t.member_id)?.name;
-    return `<div class="mitem" data-tx="${t.id}" role="button" tabindex="0"><div class="body"><div class="t">${esc(t.description) || esc(catName(t.category_id))} ${t.is_fixed ? '<span class="tag">fix</span>' : ''}</div>
+    return `<div class="mitem" data-tx="${t.id}" role="button" tabindex="0"><div class="body"><div class="t">${esc(t.description) || esc(catName(t.category_id))} ${t.is_fixed ? '<span class="tag">fix</span>' : ''}${t.ret ? '<span class="tag">retorn</span>' : ''}</div>
     <div class="s">${esc(catName(t.category_id))}${who ? ' · ' + esc(who) : ''} · ${fmtDate(t.date)}</div></div>
-    <div class="amt" style="color:${inc ? 'var(--good)' : 'var(--text)'}">${inc ? '+' : '−'}${fmt(t.amount)}</div></div>`;
+    <div class="amt" style="color:${amtPos(t) ? 'var(--good)' : 'var(--text)'}">${amtTxt(t)}</div></div>`;
   }).join('')}</div>${limit && list.length > limit ? `<p class="muted" style="margin:12px 0 0;font-size:13px">Mostrant ${limit} de ${list.length}</p>` : ''}`;
 }
 
@@ -286,7 +297,7 @@ function txTable(list, { showCat = true, showMember = true, limit = 0 } = {}) {
     <td class="desc" title="${esc(t.description)}">${esc(t.description) || '<span class="muted">—</span>'} ${t.is_fixed ? '<span class="tag">fix</span>' : ''}</td>
     ${showCat ? `<td><span class="pill"><span class="dot" style="background:${catColor(t.category_id)}"></span>${esc(catName(t.category_id))}</span></td>` : ''}
     ${showMember ? `<td class="hide-sm">${esc(memById(t.member_id)?.name || '')}</td>` : ''}
-    <td class="r ${t.kind === 'income' ? 'pos' : ''}">${t.kind === 'income' ? '+' : '−'}${fmt(t.amount)}</td></tr>`).join('')}
+    <td class="r ${amtPos(t) ? 'pos' : ''}">${amtTxt(t)}</td></tr>`).join('')}
   </tbody></table></div>${limit && list.length > limit ? `<p class="muted" style="margin:12px 0 0;font-size:13px">Mostrant ${limit} de ${list.length}</p>` : ''}`;
 }
 function bindTxClicks(root = $('#view')) {
@@ -322,7 +333,7 @@ function fluxRowsHTML(rows, series, withDiff) {
   if (!rows.length) return '<div class="empty">Sense dades.</div>';
   const max = Math.max(1, ...rows.flatMap(r => series.map(s => r[s.k])));
   return `<div class="frows">${rows.map(r => `<div class="frow"><span class="m">${r.label}</span><div class="bars">
-    ${series.map(s => `<div class="vbar"><span style="width:${r[s.k] / max * 76}%;background:${s.color}"></span><b style="color:${s.ink || s.color}">${fmt0(r[s.k])}</b></div>`).join('')}
+    ${series.map(s => `<div class="vbar"><span style="width:${Math.max(0, r[s.k]) / max * 76}%;background:${s.color}"></span><b style="color:${s.ink || s.color}">${fmt0(r[s.k])}</b></div>`).join('')}
     ${withDiff ? `<span class="diff ${r.s < 0 ? 'neg' : 'pos'}">${r.s < 0 ? '−' : '+'}${fmt0(Math.abs(r.s))}</span>` : ''}</div></div>`).join('')}</div>`;
 }
 // línia: amb el valor de cada punt, o només amb eixos per orientar-se
@@ -360,7 +371,7 @@ function colsHTML(items, { signed = false, h = 130, fill = false } = {}) {
       return `<div><span class="t ${it.v < 0 ? 'neg' : ''}">${it.t ?? kfmt(it.v)}</span><span class="c rt" style="height:max(2px, ${H(Math.abs(it.v))});background:${it.v < 0 ? 'var(--bad)' : 'var(--good-bar)'}"></span><span class="m">${it.m}</span></div>`;
     }
     const tot = sum(it.parts, p => p.v);
-    return `<div><span class="t">${tot ? kfmt(tot) : ''}</span>${it.parts.slice().reverse().map((p, j) => `<span class="c ${j === 0 ? 'rt' : ''}" style="height:${H(p.v)};background:${p.color}"></span>`).join('')}${tot ? '' : '<span class="zero"></span>'}<span class="m">${it.m}</span></div>`;
+    return `<div><span class="t">${tot ? kfmt(tot) : ''}</span>${it.parts.slice().reverse().map((p, j) => `<span class="c ${j === 0 ? 'rt' : ''}" style="height:${H(Math.max(0, p.v))};background:${p.color}"></span>`).join('')}${tot ? '' : '<span class="zero"></span>'}<span class="m">${it.m}</span></div>`;
   }).join('')}</div>`;
 }
 function donutHTML(rows, center) {
@@ -380,6 +391,7 @@ function catRows(expL, nm) {
   }).filter(r => r.v).sort((a, b) => b.v - a.v);
 }
 function catListHTML2(rows, tot, withAvg) {
+  rows = rows.filter(r => r.v > 0);
   const max = Math.max(1, ...rows.map(r => r.v));
   return `<div class="clist">${rows.map(r => `<div class="crow">
     <span class="pill" style="font-weight:600"><span class="dot" style="background:${r.color}"></span>${esc(r.name)}</span>
@@ -392,7 +404,7 @@ function viewResum() {
   const D = resumData(S.year), { y, inc, exp, sav, isCur, mi, me, upto, nm, active } = D;
   const bal = balanceAt(isCur ? todayISO() : `${y}-12-31`);
   const bals = MONTHS.slice(0, upto).map((_, i) => balanceAt(lastDay(y, i)));
-  const contrib = S.members.map(m => ({ m, v: sum(D.incL.filter(t => t.member_id === m.id), t => t.amount), n: D.incL.filter(t => t.member_id === m.id).length }));
+  const contrib = S.members.map(m => ({ m, v: sum(D.incL.filter(t => t.member_id === m.id), t => t.amount), n: D.incL.filter(t => t.member_id === m.id && t.amount > 0).length }));
   const totC = sum(contrib, c => c.v);
   const cats = catRows(D.expL, nm), te = sum(cats, r => r.v);
   const catsTop = cats.length > 6 ? cats.slice(0, 5).concat([{ name: 'Resta', color: '#94a3b8', v: sum(cats.slice(5), r => r.v) }]) : cats;
@@ -582,7 +594,7 @@ function popAport(D) {
     const inM = (l, i) => sum(l.filter(t => Number(t.date.slice(5, 7)) - 1 === i), t => t.amount);
     const rows = MONTHS.slice(0, upto).map((n, i) => { const r = { label: MSHORT[i] }; per.forEach((p, j) => r['p' + j] = inM(p.l, i)); return r; }).filter(r => per.some((_, j) => r['p' + j]));
     return `${tot ? `<div class="split">${per.filter(p => p.v).map((p, i, a) => `<span style="width:${p.v / tot * 100}%;background:${p.m.color};${i === a.length - 1 && a.length > 1 ? 'justify-content:flex-end;' : ''}">${esc(p.m.name)} ${pct(p.v / tot)}</span>`).join('')}</div>` : ''}
-      <div class="pboxes">${per.map(p => `<div class="pbox"><div class="n">${esc(p.m.name)}</div><div class="v">${fmt0(p.v)}</div><div class="s">${p.l.length} aportacions${p.l[0] ? ` · última ${fmtDate(p.l[0].date).slice(0, 5)}` : ''}</div></div>`).join('')}</div>
+      <div class="pboxes">${per.map(p => `<div class="pbox"><div class="n">${esc(p.m.name)}</div><div class="v">${fmt0(p.v)}</div><div class="s">${p.l.filter(t => t.amount > 0).length} aportacions${p.l[0] ? ` · última ${fmtDate(p.l[0].date).slice(0, 5)}` : ''}</div></div>`).join('')}</div>
       <div class="ichips" style="margin-top:12px">${eq}${other ? chipHTML('Altres entrades', fmt0(other)) : ''}</div>
       <h4>Per mes</h4>${legendHTML(per.map(p => [p.m.name, p.m.color]))}${fluxRowsHTML(rows, per.map((p, j) => ({ k: 'p' + j, color: p.m.color, ink: 'var(--text)' })))}`;
   } });
@@ -814,11 +826,11 @@ function viewMoves() {
           <span class="mv-n">${i + 1}</span>
           <span class="mv-body"><span class="mv-t">${esc(t.description) || esc(catName(t.category_id))}</span>
             <span class="mv-s">${esc(catName(t.category_id))}${who ? ' · ' + esc(who) : ''}${t.is_fixed ? ' · fix' : ''}</span></span>
-          <span class="mv-amt ${isInc ? 'pos' : ''}">${isInc ? '+' : '−'}${fmt(t.amount)}</span>
+          <span class="mv-amt ${amtPos(t) ? 'pos' : ''}">${amtTxt(t)}</span>
         </button>
         ${open ? `<div class="mv-edit">
-          <label>Categoria<select data-f="category_id">${catOpts(t.kind, t.category_id)}</select></label>
-          <label>Persona<select data-f="member_id">${memOpts(t.member_id)}</select></label>
+          <label>Categoria<select data-f="category_id">${catOpts(rawOf(t).kind, rawOf(t).category_id)}</select></label>
+          <label>Persona<select data-f="member_id">${memOpts(rawOf(t).member_id)}</select></label>
           <label class="mv-fix"><input type="checkbox" data-f="is_fixed" ${t.is_fixed ? 'checked' : ''}> Fix</label>
           <button class="btn sm" data-full="${t.id}">Editar tot</button>
         </div>` : ''}</div>`;
@@ -837,13 +849,13 @@ function viewMoves() {
   $$('[data-tog]').forEach(b => b.onclick = () => { const id = Number(b.dataset.tog); F.open = F.open === id ? null : id; const y0 = scrollY; route(); scrollTo(0, y0); });
   $$('[data-full]').forEach(b => b.onclick = () => openTx(S.tx.find(t => t.id == b.dataset.full)));
   $$('.mv.open').forEach(row => {
-    const t = S.tx.find(x => x.id == row.dataset.id);
+    const t = rawOf(S.tx.find(x => x.id == row.dataset.id));
     $$('[data-f]', row).forEach(inp => inp.addEventListener('change', async () => {
       const f = inp.dataset.f;
       const v = f === 'is_fixed' ? inp.checked : (inp.value ? Number(inp.value) : null);
       const { error } = await sb.from('transactions').update({ [f]: v }).eq('id', t.id);
       if (error) { fail(error); route(); return; }
-      t[f] = v; toast('Desat');
+      t[f] = v; S.tx[S.tx.findIndex(x => x.id === t.id)] = derive(t); toast('Desat');
       const y0 = scrollY; route(); scrollTo(0, y0);
     }));
   });
@@ -860,6 +872,7 @@ function setKind(k) {
   $('#txMemberLbl').textContent = k === 'income' ? 'Qui ho aporta' : 'Qui ho ha pagat (opcional)';
 }
 function openTx(t, kind) {
+  t = rawOf(t);
   editing = t || null;
   $('#txTitle').textContent = t ? 'Editar moviment' : 'Nou moviment';
   setKind(t ? t.kind : (kind || (current() === 'ingressos' ? 'income' : 'expense')));
@@ -894,8 +907,8 @@ $('#txForm').addEventListener('submit', async e => {
   const q = editing ? sb.from('transactions').update(row).eq('id', editing.id).select().single() : sb.from('transactions').insert(row).select().single();
   const { data, error } = await q;
   if (error) return fail(error);
-  data.amount = Number(data.amount);
-  if (editing) S.tx[S.tx.findIndex(t => t.id === editing.id)] = data; else S.tx.push(data);
+  const dv = derive(data);
+  if (editing) S.tx[S.tx.findIndex(t => t.id === editing.id)] = dv; else S.tx.push(dv);
   S.tx.sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
   $('#txDialog').close(); toast(editing ? 'Moviment actualitzat' : 'Moviment afegit'); fillYears(); route();
 });
@@ -911,7 +924,8 @@ $('#txDelete').onclick = async () => {
 let IMP = null;
 function matchRule(desc, kind) {
   const d = norm(desc);
-  return S.rules.find(r => r.pattern && d.includes(norm(r.pattern)) && (!kind || catById(r.category_id)?.kind === kind));
+  return [...S.rules].sort((a, b) => norm(b.pattern).length - norm(a.pattern).length)
+    .find(r => r.pattern && d.includes(norm(r.pattern)) && (!kind || catById(r.category_id)?.kind === kind));
 }
 function guessCols(header) {
   const h = header.map(x => norm(x).replace(/\s+/g, ' ').trim());
@@ -1145,7 +1159,7 @@ function bindRulesEditor(root, redraw) {
   });
   $('#reapply', root).onclick = async () => {
     const changes = [];
-    S.tx.filter(t => t.source === 'import').forEach(t => {
+    S.tx.map(rawOf).filter(t => t.source === 'import').forEach(t => {
       const r = matchRule(t.description, t.kind); if (!r) return;
       const upd = {};
       if (catById(r.category_id)?.kind === t.kind && r.category_id !== t.category_id) upd.category_id = r.category_id;
@@ -1157,7 +1171,7 @@ function bindRulesEditor(root, redraw) {
     for (const [t, upd] of changes) {
       const { error } = await sb.from('transactions').update(upd).eq('id', t.id);
       if (error) return fail(error);
-      Object.assign(t, upd);
+      Object.assign(t, upd); S.tx[S.tx.findIndex(x => x.id === t.id)] = derive(t);
     }
     toast(`${changes.length} moviments actualitzats`);
   };
@@ -1242,7 +1256,7 @@ function viewConfig() {
   if ($('#installX')) $('#installX').onclick = installApp;
   // export
   $('#exportX').onclick = () => {
-    const rows = [...S.tx].sort((a, b) => a.date.localeCompare(b.date)).map(t => ({
+    const rows = S.tx.map(rawOf).sort((a, b) => a.date.localeCompare(b.date)).map(t => ({
       Data: t.date, Tipus: t.kind === 'income' ? 'Ingrés' : 'Despesa', Import: t.kind === 'income' ? t.amount : -t.amount,
       Categoria: catName(t.category_id), Persona: memById(t.member_id)?.name || '', Descripció: t.description, Fixa: t.is_fixed ? 'Sí' : '', Notes: t.notes || '',
     }));
