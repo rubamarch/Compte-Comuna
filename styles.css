@@ -600,3 +600,24 @@ body { padding-bottom: env(safe-area-inset-bottom); }
 @media (min-width: 900px) { dialog.pop.fit { height: auto; max-height: calc(100vh - 80px); } dialog.pop .pc-a > .cols.fill { min-height: 260px; } dialog.pop.fit .pop-body > .cols.fill { min-height: 240px; } }
 .secs.year { margin-top: 12px; }
 @media (min-width: 900px) { .secs.year { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); margin-top: 16px; } }
+
+/* ===== ajustos web: taula sense scroll, filtres alineats, capçalera fixa ===== */
+html { scrollbar-gutter: stable; }
+#addBtn { min-width: 168px; justify-content: center; text-align: center; }
+nav a { flex: none; }
+.cmtab { font-size: 13px; }
+@media (min-width: 900px) {
+  .secs.year { grid-template-columns: minmax(0, 1fr); }
+  .cmtab { table-layout: fixed; width: 100%; }
+  .cmtab th, .cmtab td { padding: 8px 4px; }
+  .cmtab th:first-child, .cmtab td:first-child { width: 170px; padding-left: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cmtab th:last-child, .cmtab td:last-child { width: 76px; padding-right: 12px; }
+  .cmtab .pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .secs.year .table-wrap { overflow-x: visible; }
+  .month-bar.desk { align-items: flex-end; }
+  .month-bar.desk .arrow, .month-bar.desk > select, .month-bar.desk .frow.inline select, .month-bar.desk .frow.inline input { height: 44px; min-height: 44px; }
+  .month-bar.desk .arrow { width: 44px; flex: none; }
+  .month-bar.desk #fClear { height: 44px; flex: none; }
+}
+@media (min-width: 900px) and (max-width: 1149px) { nav a { padding: 8px 9px; font-size: 13px; } .top { gap: 10px; } #addBtn { min-width: 150px; } }
+@media (min-width: 900px) and (max-width: 999px) { nav a { padding: 8px 7px; } #addBtn { min-width: 136px; font-size: 13px; padding-left: 10px; padding-right: 10px; } .top-right { gap: 6px; } }

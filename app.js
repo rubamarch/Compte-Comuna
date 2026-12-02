@@ -739,7 +739,7 @@ function catMonthHTML(y) {
   const unc = MONTHS.map((_, i) => sum(monthTx(y, i).filter(t => t.kind === 'expense' && !catById(t.category_id)), t => t.amount));
   if (unc.some(Boolean)) catMonth.push({ c: { name: 'Sense categoria', color: '#94a3b8' }, v: unc });
   const maxCell = Math.max(1, ...catMonth.flatMap(r => r.v));
-  return `<div class="card"><h3>Despeses per categoria i mes</h3>${catMonth.length ? `<div class="table-wrap"><table style="font-size:13px">
+  return `<div class="card"><h3>Despeses per categoria i mes</h3>${catMonth.length ? `<div class="table-wrap"><table class="cmtab">
     <thead><tr><th>Categoria</th>${MSHORT.map(n => `<th class="r">${n}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>
     ${catMonth.map(r => `<tr><td><span class="pill"><span class="dot" style="background:${r.c.color}"></span>${esc(r.c.name)}</span></td>
       ${r.v.map((v, i) => `<td class="r ${v ? 'click' : ''}" ${v ? `data-gom="${i}" data-goc="${r.c.id ?? 'none'}"` : ''} style="${v ? `background:color-mix(in srgb, var(--primary) ${Math.round(6 + v / maxCell * 30)}%, transparent)` : ''}">${v ? fmt0(v) : '<span class="muted">·</span>'}</td>`).join('')}
