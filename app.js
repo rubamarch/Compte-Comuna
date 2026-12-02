@@ -287,10 +287,11 @@ function moveListHTML(list, limit = 0) {
 }
 
 /* ---------- router ---------- */
-const routes = { resum: viewResum, despeses: () => viewList('expense'), ingressos: () => viewList('income'), mes: viewMes, moviments: viewMoves, importar: viewImport, config: viewConfig };
+const routes = { resum: viewResum, despeses: () => viewList('expense'), ingressos: () => viewList('income'), moviments: viewMoves, importar: viewImport, config: viewConfig };
 function current() { return (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'resum'; }
 function route() {
   if (!S.user) return;
+  if (current() === 'mes') { S.f.despeses.m = String(S.month); location.replace('#/despeses'); return; }
   const r = routes[current()] ? current() : 'resum';
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.r === r));
   const add = $('#addBtn');
@@ -462,8 +463,12 @@ function viewResum() {
     <section class="card"><div class="sec-h"><h3>Aportacions per persona</h3>${det('aport')}</div>
       ${totC ? `<div class="split">${contrib.filter(c => c.v).map((c, i, a) => `<span style="width:${c.v / totC * 100}%;background:${c.m.color};${i === a.length - 1 && a.length > 1 ? 'justify-content:flex-end;' : ''}">${esc(c.m.name)} ${pct(c.v / totC)}</span>`).join('')}</div>` : ''}
       <div class="pboxes">${contrib.map(c => `<div class="pbox"><div class="n">${esc(c.m.name)}</div><div class="v">${fmt0(c.v)}</div><div class="s">${c.n} aportacions</div></div>`).join('')}</div></section>
-  </div>`;
+  </div>
+  <div class="secs year">${annualHTML(y)}${catMonthHTML(y)}</div>`;
 
+  $$('[data-gom]').forEach(el => el.onclick = () => {
+    const F = S.f.despeses; F.m = el.dataset.gom; F.c = el.dataset.goc || 'all'; location.hash = '#/despeses'; scrollTo({ top: 0 });
+  });
   const pops = { flux: popFlux, cats: popCats, saldo: popSaldo, aport: popAport, full: popSaldoFull, kinc: popKInc, kexp: popKExp, ksav: popKSav, krate: popKRate };
   $$('[data-pop]').forEach(el => {
     const go = e => { e.stopPropagation(); pops[el.dataset.pop](resumData(S.year)); };
@@ -664,11 +669,16 @@ function viewList(kind) {
   </div>`}
   <div class="grid kpis">
     ${kpi('Total · ' + periodLbl, `<span style="color:var(${isExp ? '--expense-ink' : '--income-ink'})">${fmt(total)}</span>`, list.length + ' moviments')}
-    ${F.m === 'all' ? kpi('Mitjana mensual', fmt(total / nm), `sobre ${nm} ${nm === 1 ? 'mes' : 'mesos'}`) : kpi('% de l\'any', all.length ? pct(total / sum(all, t => t.amount)) : '—', 'del total ' + y)}
+    ${F.m === 'all' ? kpi('Mitjana mensual', fmt(total / nm), `sobre ${nm} ${nm === 1 ? 'mes' : 'mesos'}`) : (() => {
+      const pm = Number(F.m) === 0 ? monthTx(y - 1, 11) : monthTx(y, Number(F.m) - 1), pv = sum(pm.filter(t => t.kind === kind), t => t.amount), d = total - pv;
+      return kpi('Vs ' + MONTHS[Number(F.m) === 0 ? 11 : Number(F.m) - 1], pm.length ? `${d > 0 ? '▲' : d < 0 ? '▼' : ''} ${fmt(Math.abs(d))}` : '—', pm.length ? 'el mes anterior: ' + fmt0(pv) : 'sense dades del mes anterior');
+    })()}
     ${isExp
       ? kpi('Fixes', fmt(fixed), total ? pct(fixed / total) + ' del total' : '') + kpi('Variables', fmt(total - fixed), total ? pct((total - fixed) / total) + ' del total' : '')
       : memberKPIs.slice(0, 2).map(([m, v]) => kpi(esc(m.name), fmt(v), total ? pct(v / total) + ' del total' : '')).join('')}
   </div>
+  ${F.m !== 'all' ? `<div class="grid cols2e">${isExp ? budgetCardHTML(y, Number(F.m)) + `<div class="card"><h3>Moviments fixos del mes</h3>${(() => { const fx = yearTx(y).filter(t => t.kind === 'expense' && t.is_fixed && Number(t.date.slice(5, 7)) - 1 === Number(F.m)); return fx.length ? moveListHTML(fx) : '<div class="empty">Cap despesa fixa aquest mes.</div>'; })()}</div>`
+    : balanceCardHTML(y, Number(F.m)) + contribCardHTML(y, Number(F.m))}</div>` : ''}
   <div class="grid cols2e">
     <div class="card"><h3>Per categoria</h3>${(() => { const r = byCategory(list, 50); const t = sum(r, x => x.v); return r.length ? catListHTML2(r, t) : '<div class="empty">Sense moviments en aquest període.</div>'; })()}</div>
     <div class="card"><h3>${isExp ? 'Fixes i variables per mes' : 'Aportacions per mes'}</h3><div id="monBox"></div></div>
@@ -695,6 +705,7 @@ function viewList(kind) {
 
   const upd = () => route();
   $('#fM').onchange = e => { F.m = e.target.value; upd(); };
+  if ($('#budgetCard')) { $('#budgetCard').onclick = () => popBudget(y, Number(F.m)); $('#budgetCard').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); popBudget(y, Number(F.m)); } }; }
   const step = d => {
     let m = F.m === 'all' ? (y === new Date().getFullYear() ? new Date().getMonth() : 11) : Number(F.m) + d, yy = y;
     if (m < 0) { m = 11; yy--; } else if (m > 11) { m = 0; yy++; }
@@ -710,95 +721,59 @@ function viewList(kind) {
   bindTxClicks();
 }
 
-/* ---------- MES A MES ---------- */
-function viewMes() {
-  const y = S.year, m = S.month;
-  const mt = monthTx(y, m);
-  const inc = mt.filter(t => t.kind === 'income'), exp = mt.filter(t => t.kind === 'expense');
-  const ti = sum(inc, t => t.amount), te = sum(exp, t => t.amount), sav = ti - te;
-  const prevEnd = m === 0 ? `${y - 1}-12-31` : lastDay(y, m - 1);
-  const b0 = balanceAt(prevEnd), b1 = balanceAt(lastDay(y, m));
-  const fixed = exp.filter(t => t.is_fixed), tf = sum(fixed, t => t.amount);
-
-  // budgets
-  const spentBy = new Map(); exp.forEach(t => spentBy.set(t.category_id, (spentBy.get(t.category_id) || 0) + t.amount));
-  const bRows = catsOf('expense').filter(c => c.budget || spentBy.get(c.id)).map(c => ({ c, spent: spentBy.get(c.id) || 0, budget: Number(c.budget) || 0 }))
-    .sort((a, b) => (b.budget ? b.spent / b.budget : -1) - (a.budget ? a.spent / a.budget : -1) || b.spent - a.spent);
-  const totBudget = sum(catsOf('expense'), c => c.budget);
-  const contrib = S.members.map(mm => ({ m: mm, v: sum(inc.filter(t => t.member_id === mm.id), t => t.amount) }));
-
-  // previous month comparison
-  const pm = m === 0 ? monthTx(y - 1, 11) : monthTx(y, m - 1);
-  const pe = sum(pm.filter(t => t.kind === 'expense'), t => t.amount);
-  const diff = te - pe;
-
-  // annual table
+/* ---------- blocs mensuals i anuals (abans a Mes a mes) ---------- */
+function annualHTML(y) {
   const annual = MONTHS.map((n, i) => {
     const t = monthTx(y, i); const a = sum(t.filter(x => x.kind === 'income'), x => x.amount), b = sum(t.filter(x => x.kind === 'expense'), x => x.amount);
     return { i, n, a, b, s: a - b, bal: balanceAt(lastDay(y, i)), has: t.length > 0 };
   });
-  const eCats = catsOf('expense');
-  const catMonth = eCats.map(c => ({ c, v: MONTHS.map((_, i) => sum(monthTx(y, i).filter(t => t.kind === 'expense' && t.category_id === c.id), t => t.amount)) })).filter(r => r.v.some(Boolean));
-  const unc = MONTHS.map((_, i) => sum(monthTx(y, i).filter(t => t.kind === 'expense' && !catById(t.category_id)), t => t.amount));
-  if (unc.some(Boolean)) catMonth.push({ c: { name: 'Sense categoria', color: '#999999' }, v: unc });
-  const maxCell = Math.max(1, ...catMonth.flatMap(r => r.v));
-
-  $('#view').innerHTML = `
-  <div class="page-head"><h2>Mes a mes</h2>
-    <div class="month-nav"><button class="btn" id="mPrev" aria-label="Mes anterior">‹</button><strong>${MONTHS[m]} ${y}</strong><button class="btn" id="mNext" aria-label="Mes següent">›</button></div></div>
-  <div class="grid kpis">
-    ${kpi('Ingressos', fmt(ti), inc.length + ' moviments')}
-    ${kpi('Despeses', fmt(te), pm.length ? `${diff >= 0 ? '▲' : '▼'} ${fmt(Math.abs(diff))} vs mes anterior` : exp.length + ' moviments')}
-    ${kpi('Estalvi', fmt(sav), ti ? 'Taxa d\'estalvi ' + pct(sav / ti) : '', sav < 0 ? 'neg' : sav > 0 ? 'pos' : '')}
-    ${kpi('Saldo final', fmt(b1), 'Inici de mes: ' + fmt(b0), b1 < 0 ? 'neg' : '')}
-  </div>
-  <div class="grid cols2e">
-    <div class="card tap" id="budgetCard" role="button" tabindex="0" aria-label="Pressupost per categoria. Obrir el detall"><h3>Pressupost per categoria ${totBudget ? `<small>${fmt0(te)} / ${fmt0(totBudget)}</small>` : ''}</h3>
-      ${bRows.length ? `<div class="budget">${bRows.map(r => {
-        const p = r.budget ? r.spent / r.budget : 0, over = r.budget && r.spent > r.budget;
-        return `<div class="brow"><div class="bl"><span class="pill"><span class="dot" style="background:${r.c.color}"></span>${esc(r.c.name)}</span>
-        <span class="num ${over ? 'over' : ''}">${over ? '⚠ ' : ''}${fmt(r.spent)}${r.budget ? ` <span class="muted">/ ${fmt0(r.budget)}</span>` : ''}</span></div>
-        <div class="bar"><span style="width:${r.budget ? Math.min(p, 1) * 100 : 100}%;background:${over ? css('--bad') : r.budget ? r.c.color : css('--border')}"></span></div>
-        </div>`;
-      }).join('')}</div>` : '<div class="empty">Sense despeses aquest mes.</div>'}
-    </div>
-    <div class="grid" style="gap:16px;align-content:start">
-      <div class="card"><h3>Fixes vs variables</h3>
-        <div style="display:flex;gap:24px;margin-bottom:12px"><div><div class="muted pill" style="font-size:13px"><span class="dot" style="background:${css('--expense')}"></span>Fixes</div><div class="num" style="font-size:20px;font-weight:600">${fmt(tf)}</div></div>
-        <div><div class="muted pill" style="font-size:13px"><span class="dot" style="background:${css('--variable')}"></span>Variables</div><div class="num" style="font-size:20px;font-weight:600">${fmt(te - tf)}</div></div></div>
-        <div class="bar" style="height:12px;display:flex;gap:2px;background:transparent">${te ? `<span style="width:${tf / te * 100}%;background:${css('--expense')}"></span><span style="width:${(te - tf) / te * 100}%;background:${css('--variable')}"></span>` : '<span style="width:100%;background:var(--surface-2)"></span>'}</div>
-        ${fixed.length ? `<details style="margin-top:12px"><summary class="muted" style="cursor:pointer;font-size:13px">Veure despeses fixes (${fixed.length})</summary>${txTable(fixed, { showMember: false })}</details>` : ''}
-      </div>
-      <div class="card"><h3>Aportacions del mes</h3><div class="budget">${contrib.map(c => `<div class="brow"><div class="bl"><span class="pill"><span class="dot" style="background:${c.m.color}"></span>${esc(c.m.name)}</span><span class="num">${fmt(c.v)}</span></div>
-        <div class="bar"><span style="width:${ti ? c.v / ti * 100 : 0}%;background:${c.m.color}"></span></div></div>`).join('')}</div></div>
-    </div>
-  </div>
-  <div class="grid cols2e">
-    <div class="card"><h3>Despeses per categoria</h3><div class="chart-box"><canvas id="cMC"></canvas></div></div>
-    <div class="card"><h3>Moviments del mes</h3>${moveListHTML(mt.slice(0, 10))}
-      ${mt.length ? `<div class="actions" style="margin-top:12px"><button class="btn" id="allMoves">Veure tots els moviments (${mt.length})</button></div>` : ''}</div>
-  </div>
-  <div class="card" style="margin-bottom:16px"><h3>Resum anual ${y}</h3><div class="table-wrap"><table class="annual">
+  return `<div class="card"><h3>Resum anual ${y} <small>toca un mes</small></h3><div class="table-wrap"><table class="annual">
     <thead><tr><th>Mes</th><th class="r">Ingressos</th><th class="r">Despeses</th><th class="r">Estalvi</th><th class="r hide-sm">Saldo final</th></tr></thead><tbody>
-    ${annual.map(r => `<tr class="click" data-m="${r.i}" style="${r.i === m ? 'background:var(--surface-2)' : ''}"><td style="text-transform:capitalize"><span class="hide-sm">${r.n}</span><span class="only-sm">${MSHORT[r.i]}</span></td>
+    ${annual.map(r => `<tr class="click" data-gom="${r.i}"><td style="text-transform:capitalize"><span class="hide-sm">${r.n}</span><span class="only-sm">${MSHORT[r.i]}</span></td>
       <td class="r">${r.has ? fmt0(r.a) : '<span class="muted">—</span>'}</td><td class="r">${r.has ? fmt0(r.b) : '<span class="muted">—</span>'}</td>
       <td class="r ${r.s < 0 ? 'neg' : r.s > 0 ? 'pos' : ''}">${r.has ? fmt0(r.s) : '<span class="muted">—</span>'}</td><td class="r hide-sm">${r.has ? fmt0(r.bal) : '<span class="muted">—</span>'}</td></tr>`).join('')}
-    </tbody><tfoot><tr><td>Total</td><td class="r">${fmt0(sum(annual, r => r.a))}</td><td class="r">${fmt0(sum(annual, r => r.b))}</td><td class="r">${fmt0(sum(annual, r => r.s))}</td><td class="hide-sm"></td></tr></tfoot></table></div></div>
-  <div class="card"><h3>Despeses per categoria i mes</h3>${catMonth.length ? `<div class="table-wrap"><table style="font-size:13px">
+    </tbody><tfoot><tr><td>Total</td><td class="r">${fmt0(sum(annual, r => r.a))}</td><td class="r">${fmt0(sum(annual, r => r.b))}</td><td class="r">${fmt0(sum(annual, r => r.s))}</td><td class="hide-sm"></td></tr></tfoot></table></div></div>`;
+}
+function catMonthHTML(y) {
+  const catMonth = catsOf('expense').filter(c => !c.return_member_id).map(c => ({ c, v: MONTHS.map((_, i) => sum(monthTx(y, i).filter(t => t.kind === 'expense' && t.category_id === c.id), t => t.amount)) })).filter(r => r.v.some(Boolean));
+  const unc = MONTHS.map((_, i) => sum(monthTx(y, i).filter(t => t.kind === 'expense' && !catById(t.category_id)), t => t.amount));
+  if (unc.some(Boolean)) catMonth.push({ c: { name: 'Sense categoria', color: '#94a3b8' }, v: unc });
+  const maxCell = Math.max(1, ...catMonth.flatMap(r => r.v));
+  return `<div class="card"><h3>Despeses per categoria i mes</h3>${catMonth.length ? `<div class="table-wrap"><table style="font-size:13px">
     <thead><tr><th>Categoria</th>${MSHORT.map(n => `<th class="r">${n}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>
     ${catMonth.map(r => `<tr><td><span class="pill"><span class="dot" style="background:${r.c.color}"></span>${esc(r.c.name)}</span></td>
-      ${r.v.map(v => `<td class="r" style="${v ? `background:color-mix(in srgb, var(--primary) ${Math.round(6 + v / maxCell * 30)}%, transparent)` : ''}">${v ? fmt0(v) : '<span class="muted">·</span>'}</td>`).join('')}
+      ${r.v.map((v, i) => `<td class="r ${v ? 'click' : ''}" ${v ? `data-gom="${i}" data-goc="${r.c.id ?? 'none'}"` : ''} style="${v ? `background:color-mix(in srgb, var(--primary) ${Math.round(6 + v / maxCell * 30)}%, transparent)` : ''}">${v ? fmt0(v) : '<span class="muted">·</span>'}</td>`).join('')}
       <td class="r"><strong>${fmt0(sum(r.v))}</strong></td></tr>`).join('')}
     </tbody></table></div>` : '<div class="empty">Sense dades.</div>'}</div>`;
-
-  catBarChart('cMC', byCategory(exp));
-  $('#mPrev').onclick = () => { if (S.month === 0) { S.month = 11; S.year--; fillYears(); } else S.month--; route(); };
-  $('#mNext').onclick = () => { if (S.month === 11) { S.month = 0; S.year++; fillYears(); } else S.month++; route(); };
-  $$('[data-m]').forEach(tr => tr.onclick = () => { S.month = Number(tr.dataset.m); route(); scrollTo({ top: 0, behavior: 'smooth' }); });
-  if ($('#allMoves')) $('#allMoves').onclick = () => popMonthMoves(y, m);
-  $('#budgetCard').onclick = () => popBudget(y, m);
-  $('#budgetCard').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); popBudget(y, m); } };
-  bindTxClicks();
+}
+// Despeses d'un mes: comparació i pressupost per categoria
+function budgetCardHTML(y, m) {
+  const exp = monthTx(y, m).filter(t => t.kind === 'expense'), te = sum(exp, t => t.amount);
+  const spentBy = new Map(); exp.forEach(t => spentBy.set(t.category_id, (spentBy.get(t.category_id) || 0) + t.amount));
+  const bRows = catsOf('expense').filter(c => !c.return_member_id && (c.budget || spentBy.get(c.id))).map(c => ({ c, spent: spentBy.get(c.id) || 0, budget: Number(c.budget) || 0 }))
+    .sort((a, b) => (b.budget ? b.spent / b.budget : -1) - (a.budget ? a.spent / a.budget : -1) || b.spent - a.spent);
+  const totBudget = sum(catsOf('expense'), c => c.budget);
+  return `<div class="card tap" id="budgetCard" role="button" tabindex="0" aria-label="Pressupost per categoria. Obrir el detall"><h3>Pressupost per categoria ${totBudget ? `<small>${fmt0(te)} / ${fmt0(totBudget)}</small>` : ''}</h3>
+    ${bRows.length ? `<div class="budget">${bRows.map(r => {
+      const p = r.budget ? r.spent / r.budget : 0, over = r.budget && r.spent > r.budget;
+      return `<div class="brow"><div class="bl"><span class="pill"><span class="dot" style="background:${r.c.color}"></span>${esc(r.c.name)}</span>
+      <span class="num ${over ? 'over' : ''}">${over ? '⚠ ' : ''}${fmt(r.spent)}${r.budget ? ` <span class="muted">/ ${fmt0(r.budget)}</span>` : ''}</span></div>
+      <div class="bar"><span style="width:${r.budget ? Math.min(p, 1) * 100 : 100}%;background:${over ? css('--bad') : r.budget ? r.c.color : css('--border')}"></span></div></div>`;
+    }).join('')}</div>` : '<div class="empty">Sense despeses aquest mes.</div>'}</div>`;
+}
+// Ingressos d'un mes: balanç (entrades − sortides, saldo) i aportacions
+function balanceCardHTML(y, m) {
+  const mt = monthTx(y, m), ti = sum(mt.filter(t => t.kind === 'income'), t => t.amount), te = sum(mt.filter(t => t.kind === 'expense'), t => t.amount), sav = ti - te;
+  const b0 = balanceAt(m === 0 ? `${y - 1}-12-31` : lastDay(y, m - 1)), b1 = balanceAt(lastDay(y, m));
+  return `<div class="card"><h3>Balanç del mes</h3>
+    <div class="ichips quad">${chipHTML('Ha entrat', fmt0(ti), '', 'blue')}${chipHTML('Ha sortit', fmt0(te), '', 'orange')}
+      ${chipHTML('Estalvi', (sav >= 0 ? '+' : '−') + fmt0(Math.abs(sav)), ti ? 'taxa ' + pct(sav / ti) : '', sav < 0 ? 'red' : 'green')}${chipHTML('Saldo', fmt0(b1), 'inici ' + fmt0(b0))}</div></div>`;
+}
+function contribCardHTML(y, m) {
+  const inc = monthTx(y, m).filter(t => t.kind === 'income'), ti = sum(inc, t => t.amount);
+  const contrib = S.members.map(mm => ({ m: mm, v: sum(inc.filter(t => t.member_id === mm.id), t => t.amount) }));
+  return `<div class="card"><h3>Aportacions del mes</h3><div class="budget">${contrib.map(c => `<div class="brow"><div class="bl"><span class="pill"><span class="dot" style="background:${c.m.color}"></span>${esc(c.m.name)}</span><span class="num">${fmt(c.v)}</span></div>
+    <div class="bar"><span style="width:${ti > 0 ? Math.max(0, c.v) / ti * 100 : 0}%;background:${c.m.color}"></span></div></div>`).join('')}</div></div>`;
 }
 function popBudget(y, m) {
   openPop({ title: 'Pressupost de ' + MONTHS[m], sub: String(y), render: () => {

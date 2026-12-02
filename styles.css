@@ -598,3 +598,5 @@ body { padding-bottom: env(safe-area-inset-bottom); }
 @media (min-width: 900px) { nav { flex-wrap: nowrap; overflow-x: auto; } nav a { padding: 8px 12px; } }
 @media (min-width: 900px) and (max-width: 1399px) { .brand .name { display: none; } }
 @media (min-width: 900px) { dialog.pop.fit { height: auto; max-height: calc(100vh - 80px); } dialog.pop .pc-a > .cols.fill { min-height: 260px; } dialog.pop.fit .pop-body > .cols.fill { min-height: 240px; } }
+.secs.year { margin-top: 12px; }
+@media (min-width: 900px) { .secs.year { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); margin-top: 16px; } }
