@@ -96,9 +96,13 @@ function fillYears() {
 }
 
 /* ---------- auth ---------- */
+function hideSplash() { const el = $('#splash'); if (!el || el.classList.contains('out')) return; el.classList.add('out'); setTimeout(() => el.remove(), 250); }
+$('#splash').addEventListener('click', hideSplash);
+setTimeout(hideSplash, 8000);
 async function boot() {
   const { data: { session } } = await sb.auth.getSession();
   if (session) await enter(session.user); else showLogin();
+  hideSplash();
 }
 function showLogin() { $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); $('#lUser').focus(); }
 async function enter(user) {
@@ -479,14 +483,20 @@ function popSaldo(D) {
 /* ---- pop-up: saldo a pantalla completa, en blau */
 function popSaldoFull(D) {
   const { y, upto, isCur } = D;
-  const start = balanceAt(`${y - 1}-12-31`), fi = MONTHS.slice(0, upto).map((_, i) => balanceAt(lastDay(y, i)));
-  const now = isCur ? balanceAt(todayISO()) : fi[fi.length - 1], diff = now - start, mx = Math.max(...fi);
-  openPop({ title: isCur ? 'Saldo de la compte' : 'Saldo a 31/12/' + y, sub: String(y), full: true, render: () => `
-    <div class="fbig">${fmt(now)}</div>
-    <div class="ichips four">${chipHTML('1 de gener', kfmt(start) + ' €')}${chipHTML('Variació', (diff >= 0 ? '+' : '') + kfmt(diff) + ' €')}
-      ${chipHTML('Màxim', kfmt(mx) + ' €', cap(MSHORT[fi.indexOf(mx)]))}${chipHTML('Al mes', (diff >= 0 ? '+' : '') + kfmt(diff / Math.max(fi.length, 1)) + ' €')}</div>
-    <h4>Saldo a final de cada mes</h4>
-    ${colsHTML(fi.map((v, i) => ({ m: MSHORT[i], parts: [{ v: Math.max(0, v), color: 'rgb(255 255 255 / .85)' }] })), { h: Math.max(220, Math.round(innerHeight * 0.45)) })}` });
+  const fi = MONTHS.slice(0, upto).map((_, i) => balanceAt(lastDay(y, i)));
+  const now = isCur ? balanceAt(todayISO()) : fi[fi.length - 1];
+  const cur = isCur ? new Date().getMonth() : fi.length - 1;
+  openPop({ title: isCur ? 'Saldo de la compte' : 'Saldo a 31/12/' + y, sub: String(y), full: true, render: () => {
+    const ticks = niceTicks(Math.max(1, ...fi)), hi = ticks[ticks.length - 1];
+    const h = Math.max(260, innerHeight - 300);
+    return `<div class="fbig">${fmt(now)}</div>
+    <div class="fchart" style="height:${h}px">
+      ${ticks.map(t => `<span class="fgl" style="bottom:${t / hi * 100}%"><b>${kfmt(t)}</b></span>`).join('')}
+      <div class="fbars">${fi.map((v, i) => `<div class="fcol ${i === cur ? 'now' : ''}">
+        <span class="fv">${kfmt(v)}</span><span class="fb" style="height:${Math.max(0, v) / hi * 100}%"></span></div>`).join('')}</div>
+    </div>
+    <div class="fmonths">${fi.map((_, i) => `<span class="${i === cur ? 'now' : ''}">${MSHORT[i]}</span>`).join('')}</div>`;
+  } });
 }
 /* ---- pop-ups de les quatre targetes */
 const monthItems = (D, f) => MSHORT.slice(0, D.upto).map((m, i) => ({ m: m.charAt(0).toUpperCase(), ...f(i) }));
@@ -509,9 +519,9 @@ function popKExp(D) {
     const most = D.active.filter(r => r.b).sort((a, b) => b.b - a.b)[0];
     const fx = Array(12).fill(0); expL.filter(t => t.is_fixed).forEach(t => fx[Number(t.date.slice(5, 7)) - 1] += t.amount);
     return `<div class="ichips four">${chipHTML('Total', fmt0(tot), '', 'orange')}${chipHTML('Al mes', fmt0(tot / nm))}${most ? chipHTML('Mes amb més', cap(most.n), fmt0(most.b)) : ''}${chipHTML('Fixes', pct(fixed / tot))}</div>
-      <h4 class="tight">Per mes</h4>${legendHTML([['Fixes', css('--expense')], ['Variables', css('--variable')]])}
-      ${colsHTML(monthItems(D, i => ({ parts: [{ v: fx[i], color: css('--expense') }, { v: me[i] - fx[i], color: css('--variable') }] })), { h: 140 })}
-      <h4 class="tight">On més gasteu</h4>${catListHTML2(byCategory(expL, 5), tot)}`;
+      <div class="h4row"><h4 class="tight">Per mes</h4>${legendHTML([['Fixes', css('--expense')], ['Variables', css('--variable')]])}</div>
+      ${colsHTML(monthItems(D, i => ({ parts: [{ v: fx[i], color: css('--expense') }, { v: me[i] - fx[i], color: css('--variable') }] })), { h: 120 })}
+      <h4 class="tight">On més gasteu</h4><div class="compact">${catListHTML2(byCategory(expL, 50).filter(r => r.id !== 'altres').slice(0, 4), tot)}</div>`;
   } });
 }
 function popKSav(D) {

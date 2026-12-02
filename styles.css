@@ -158,7 +158,7 @@ tfoot td { font-weight: 700; border-top: 1px solid var(--border); }
 /* dialog */
 dialog { border: 0; border-radius: 24px; padding: 0; background: var(--surface); color: var(--text);
   width: min(520px, calc(100vw - 32px)); box-shadow: 0 20px 60px rgb(15 23 42 / .2); }
-dialog::backdrop { background: rgb(15 23 42 / .45); }
+dialog::backdrop { background: rgb(15 23 42 / .62); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
 dialog form { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .actions { display: flex; gap: 8px; align-items: center; margin-top: 4px; flex-wrap: wrap; }
@@ -261,7 +261,7 @@ dialog.pop.narrow { width: min(600px, calc(100vw - 32px)); }
 .pop-head h2 { font-size: 20px; }
 .pop-head p { margin: 2px 0 0; font-size: 13px; }
 .pop-head p:empty { display: none; }
-.pop-head .btn { width: 40px; padding: 0; border-radius: 99px; background: var(--surface-2); color: var(--text); }
+
 .pop-body { padding: 4px 20px 24px; overflow: auto; overscroll-behavior: contain; }
 .pop-body h4 { margin: 24px 0 12px; font-size: 15px; font-weight: 700; }
 .ichips { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 8px; }
@@ -313,6 +313,34 @@ dialog.pop.full .cols .t { color: #ffffff; font-size: 10px; }
 dialog.pop.full .cols .m { color: var(--hero-ink); font-size: 11px; }
 dialog.pop.full .pop-body { flex: 1; }
 
+/* ---- ronda 4 ---- */
+.splash { position: fixed; inset: 0; z-index: 1000; background: #2563eb; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; cursor: pointer; transition: opacity .2s ease-out; }
+.splash.out { opacity: 0; pointer-events: none; }
+.splash-logo { width: 112px; height: 112px; border-radius: 28px; background: #ffffff; color: #2563eb; display: grid; place-items: center; font-size: 46px; font-weight: 700; letter-spacing: -.02em; }
+.splash-name { color: #ffffff; font-size: 20px; font-weight: 600; }
+.pop-x { width: 40px; height: 40px; flex: none; border: 0; border-radius: 99px; background: var(--surface-2); color: var(--text); display: grid; place-items: center; cursor: pointer; transition: background-color .15s ease-out; }
+.pop-x:hover { background: var(--surface-3); }
+.pop-x:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+dialog.pop.full .pop-x { background: rgb(255 255 255 / .18); color: #ffffff; }
+dialog.pop.full .pop-x:hover { background: rgb(255 255 255 / .28); }
+.h4row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.h4row .legend { margin: 0; }
+.compact .clist { gap: 8px; }
+.compact .crow { gap: 2px 12px; }
+/* gràfic del saldo a pantalla completa */
+.fchart { position: relative; margin: 0 0 0 40px; }
+.fgl { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid rgb(255 255 255 / .14); }
+.fgl b { position: absolute; right: 100%; margin-right: 8px; transform: translateY(-50%); font-size: 11px; font-weight: 500; color: var(--hero-ink); }
+.fbars { position: absolute; inset: 0; display: flex; align-items: flex-end; gap: 6px; }
+.fcol { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 0; }
+.fb { width: 100%; max-width: 30px; border-radius: 8px 8px 3px 3px; background: rgb(255 255 255 / .38); }
+.fv { font-size: 10px; font-weight: 700; color: rgb(255 255 255 / .8); margin-bottom: 4px; white-space: nowrap; }
+.fcol.now .fb { background: #ffffff; }
+.fcol.now .fv { color: #ffffff; font-size: 12px; }
+.fmonths { display: flex; gap: 6px; margin: 8px 0 0 40px; }
+.fmonths span { flex: 1; text-align: center; font-size: 11px; color: var(--hero-ink); min-width: 0; }
+.fmonths span.now { color: #ffffff; font-weight: 700; }
+
 @media (max-width: 900px) {
   .secs { grid-template-columns: minmax(0, 1fr); }
   .kpi4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -351,3 +379,4 @@ dialog.pop.full .pop-body { flex: 1; }
   .ichips.four .l, .ichips.four .s { font-size: 11px; }
   .fbig { font-size: 40px; }
 }
+dialog.pop { box-shadow: 0 -8px 40px rgb(15 23 42 / .25); }
