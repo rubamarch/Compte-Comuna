@@ -439,11 +439,12 @@ function popFlux(D) {
   const { y, active, nm } = D, ti = sum(active, r => r.a), te = sum(active, r => r.b);
   openPop({ title: 'Flux mensual', sub: String(y), render: () => {
     if (!active.length) return '<div class="empty">Encara no hi ha moviments aquest any.</div>';
-    const best = [...active].sort((a, b) => b.s - a.s)[0], most = [...active].filter(r => r.b).sort((a, b) => b.b - a.b)[0];
+    const bySav = [...active].sort((a, b) => b.s - a.s), best = bySav[0], worst = bySav[bySav.length - 1];
     const left = (ti - te) / nm;
-    return `<div class="ichips">${chipHTML('Entrades', fmt0(ti), fmt0(ti / nm) + '/mes', 'blue')}${chipHTML('Sortides', fmt0(te), fmt0(te / nm) + '/mes', 'orange')}
-      ${chipHTML('Us queda', fmt0(left), 'cada mes', left < 0 ? 'red' : 'green')}${chipHTML('Millor mes', cap(best.n), '+' + fmt0(best.s), 'green')}
-      ${most ? chipHTML('Més despesa', cap(most.n), fmt0(most.b), 'orange') : ''}</div>
+    return `<div class="ichips three">${chipHTML('Entrades', fmt0(ti), fmt0(ti / nm) + '/mes', 'blue')}${chipHTML('Sortides', fmt0(te), fmt0(te / nm) + '/mes', 'orange')}
+      ${chipHTML('Us queda', fmt0(left), 'cada mes', left < 0 ? 'red' : 'green')}</div>
+      <div class="ichips two">${chipHTML('Millor mes', cap(best.n), (best.s >= 0 ? '+' : '') + fmt0(best.s), 'green')}
+      ${chipHTML('Pitjor mes', cap(worst.n), (worst.s >= 0 ? '+' : '') + fmt0(worst.s), worst.s < 0 ? 'red' : 'orange')}</div>
       <h4>Mes a mes</h4>${legendHTML([['Ingressos', css('--income')], ['Despeses', css('--expense')]])}
       ${fluxRowsHTML(active.map(r => ({ ...r, label: MSHORT[r.i] })), [{ k: 'a', color: css('--income'), ink: css('--income-ink') }, { k: 'b', color: css('--expense'), ink: css('--expense-ink') }], true)}`;
   } });
@@ -494,7 +495,7 @@ function popSaldoFull(D) {
     <div class="fchart" style="height:${h}px">
       ${ticks.map(t => `<span class="fgl" style="bottom:${t / hi * 100}%"><b>${kfmt(t)}</b></span>`).join('')}
       <div class="fbars">${fi.map((v, i) => `<div class="fcol ${i === cur ? 'now' : ''}">
-        <span class="fv">${kfmt(v)}</span><span class="fb" style="height:${Math.max(0, v) / hi * 100}%"></span></div>`).join('')}</div>
+        <span class="fv"><span>${kfmt(v)}</span></span><span class="fb" style="height:${Math.max(0, v) / hi * 100}%"></span></div>`).join('')}</div>
     </div>
     <div class="fmonths">${fi.map((_, i) => `<span class="${i === cur ? 'now' : ''}">${MSHORT[i]}</span>`).join('')}</div>`;
   } });
@@ -720,12 +721,12 @@ function viewMes() {
     <div class="card"><h3>Moviments del mes</h3>${moveListHTML(mt.slice(0, 10))}
       ${mt.length ? `<div class="actions" style="margin-top:12px"><button class="btn" id="allMoves">Veure tots els moviments (${mt.length})</button></div>` : ''}</div>
   </div>
-  <div class="card" style="margin-bottom:16px"><h3>Resum anual ${y}</h3><div class="table-wrap"><table>
+  <div class="card" style="margin-bottom:16px"><h3>Resum anual ${y}</h3><div class="table-wrap"><table class="annual">
     <thead><tr><th>Mes</th><th class="r">Ingressos</th><th class="r">Despeses</th><th class="r">Estalvi</th><th class="r hide-sm">Saldo final</th></tr></thead><tbody>
-    ${annual.map(r => `<tr class="click" data-m="${r.i}" style="${r.i === m ? 'background:var(--surface-2)' : ''}"><td style="text-transform:capitalize">${r.n}</td>
-      <td class="r">${r.has ? fmt(r.a) : '<span class="muted">—</span>'}</td><td class="r">${r.has ? fmt(r.b) : '<span class="muted">—</span>'}</td>
-      <td class="r ${r.s < 0 ? 'neg' : r.s > 0 ? 'pos' : ''}">${r.has ? fmt(r.s) : '<span class="muted">—</span>'}</td><td class="r hide-sm">${r.has ? fmt(r.bal) : '<span class="muted">—</span>'}</td></tr>`).join('')}
-    </tbody><tfoot><tr><td>Total</td><td class="r">${fmt(sum(annual, r => r.a))}</td><td class="r">${fmt(sum(annual, r => r.b))}</td><td class="r">${fmt(sum(annual, r => r.s))}</td><td class="hide-sm"></td></tr></tfoot></table></div></div>
+    ${annual.map(r => `<tr class="click" data-m="${r.i}" style="${r.i === m ? 'background:var(--surface-2)' : ''}"><td style="text-transform:capitalize"><span class="hide-sm">${r.n}</span><span class="only-sm">${MSHORT[r.i]}</span></td>
+      <td class="r">${r.has ? fmt0(r.a) : '<span class="muted">—</span>'}</td><td class="r">${r.has ? fmt0(r.b) : '<span class="muted">—</span>'}</td>
+      <td class="r ${r.s < 0 ? 'neg' : r.s > 0 ? 'pos' : ''}">${r.has ? fmt0(r.s) : '<span class="muted">—</span>'}</td><td class="r hide-sm">${r.has ? fmt0(r.bal) : '<span class="muted">—</span>'}</td></tr>`).join('')}
+    </tbody><tfoot><tr><td>Total</td><td class="r">${fmt0(sum(annual, r => r.a))}</td><td class="r">${fmt0(sum(annual, r => r.b))}</td><td class="r">${fmt0(sum(annual, r => r.s))}</td><td class="hide-sm"></td></tr></tfoot></table></div></div>
   <div class="card"><h3>Despeses per categoria i mes</h3>${catMonth.length ? `<div class="table-wrap"><table style="font-size:13px">
     <thead><tr><th>Categoria</th>${MSHORT.map(n => `<th class="r">${n}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>
     ${catMonth.map(r => `<tr><td><span class="pill"><span class="dot" style="background:${r.c.color}"></span>${esc(r.c.name)}</span></td>
