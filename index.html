@@ -5,16 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Compte Comuna</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2360a5fa'/><text x='16' y='22' font-size='16' text-anchor='middle' fill='%230b1020' font-family='Arial' font-weight='bold'>€</text></svg>">
+<link rel="icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<meta name="theme-color" content="#0b1020">
+<meta name="theme-color" content="#ffffff">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Compte Comuna">
 <link rel="stylesheet" href="styles.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -26,7 +26,7 @@
 <!-- LOGIN -->
 <section id="login" class="login hidden">
   <form id="loginForm" class="login-card">
-    <div class="logo">€</div>
+    <div class="logo">AR</div>
     <h1>Compte Comuna</h1>
         <label>Usuari<input id="lUser" autocomplete="username" required autocapitalize="none"></label>
     <label>Contrasenya<input id="lPass" type="password" autocomplete="current-password" required></label>
@@ -37,8 +37,15 @@
 
 <!-- APP -->
 <div id="app" class="hidden">
-  <header class="top">
-    <div class="brand"><span class="logo sm">€</span> Compte Comuna</div>
+  <header class="top" id="top">
+    <div class="top-row">
+      <div class="brand"><span class="logo sm">AR</span><span class="name">Compte Comuna</span></div>
+      <div class="top-right">
+        <select id="yearSel" aria-label="Any"></select>
+        <button id="addBtn" class="btn primary">+ Nou moviment</button>
+        <button id="logoutBtn" class="btn ghost">Sortir</button>
+      </div>
+    </div>
     <nav id="nav">
       <a href="#/resum" data-r="resum">Resum</a>
       <a href="#/despeses" data-r="despeses">Despeses</a>
@@ -47,12 +54,6 @@
       <a href="#/importar" data-r="importar">Importar</a>
       <a href="#/config" data-r="config">Configuració</a>
     </nav>
-    <div class="top-right">
-      <select id="yearSel" aria-label="Any"></select>
-      <button id="addBtn" class="btn primary">+ Nou moviment</button>
-      <button id="installBtn" class="btn hidden">Instal·lar l'app</button>
-      <button id="logoutBtn" class="btn ghost" title="Sortir">Sortir</button>
-    </div>
   </header>
   <main id="view"></main>
 </div>
