@@ -497,8 +497,16 @@ function popSaldoFull(D) {
       ${ticks.map(t => `<span class="fgl" style="bottom:${t / hi * 100}%"><b>${kfmt(t)}</b></span>`).join('')}
       <div class="fbars">${fi.map((v, i) => `<div class="fcol ${i === cur ? 'now' : ''}">
         <span class="fv"><span>${kfmt(v)}</span></span><span class="fb" style="height:${Math.max(0, v) / hi * 100}%"></span></div>`).join('')}</div>
+      ${(() => { // línia de tendència (regressió lineal)
+        const n = fi.length; if (n < 2) return '';
+        const mx = (n - 1) / 2, my = sum(fi) / n;
+        const b = sum(fi.map((v, i) => (i - mx) * (v - my))) / sum(fi.map((_, i) => (i - mx) ** 2)), a = my - b * mx;
+        const X = i => (i + 0.5) / n * 100, Y = v => 100 - Math.max(0, Math.min(hi, v)) / hi * 100;
+        return `<svg class="ftrend" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="${X(0)}" y1="${Y(a)}" x2="${X(n - 1)}" y2="${Y(a + b * (n - 1))}"/></svg>`;
+      })()}
     </div>
     <div class="fmonths">${fi.map((_, i) => `<span class="${i === cur ? 'now' : ''}">${MSHORT[i]}</span>`).join('')}</div>
+    ${fi.length > 1 ? '<div class="flegend"><span><i></i>Tendència</span></div>' : ''}
     <div class="ffocus">
       <div class="ff-l">Des de l'1 de gener</div>
       <div class="ff-big">${diff >= 0 ? '+' : '−'}${fmt0(Math.abs(diff))}</div>

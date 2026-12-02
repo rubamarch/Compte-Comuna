@@ -416,3 +416,8 @@ dialog.pop.full .pop-body { display: flex; flex-direction: column; }
 dialog.pop.full .pop-body > * { flex: none; }
 dialog.pop.full .ffocus { margin-top: auto; padding-top: 24px; }
 dialog.pop.full .fforecast { margin-bottom: 8px; }
+.ftrend { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.ftrend line { stroke: #ffffff; stroke-width: 2.5; stroke-dasharray: 6 5; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.flegend { display: flex; justify-content: flex-end; font-size: 12px; color: var(--hero-ink); margin-top: 6px; }
+.flegend span { display: inline-flex; align-items: center; gap: 6px; }
+.flegend i { width: 18px; border-top: 2.5px dashed #ffffff; }
