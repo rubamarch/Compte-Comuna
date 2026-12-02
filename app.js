@@ -780,22 +780,29 @@ function popBudget(y, m) {
     const exp = monthTx(y, m).filter(t => t.kind === 'expense');
     const rows = catsOf('expense').filter(c => !c.return_member_id).map(c => {
       const l = exp.filter(t => t.category_id === c.id);
-      return { c, spent: sum(l, t => t.amount), n: l.length, b: Number(c.budget) || 0 };
+      return { c, l, spent: sum(l, t => t.amount), n: l.length, b: Number(c.budget) || 0 };
     });
-    const none = sum(exp.filter(t => !catById(t.category_id)), t => t.amount);
+    const noneL = exp.filter(t => !catById(t.category_id)), none = sum(noneL, t => t.amount);
     const withB = rows.filter(r => r.b).sort((a, b) => b.spent / b.b - a.spent / a.b), noB = rows.filter(r => !r.b && r.spent).sort((a, b) => b.spent - a.spent);
     const tb = sum(withB, r => r.b), ts = sum(withB, r => r.spent), over = withB.filter(r => r.spent > r.b);
     const row = r => {
       const p = r.b ? r.spent / r.b : 0, isOver = r.b && r.spent > r.b;
-      return `<div class="bd-row"><div class="bd-top"><span class="pill" style="font-weight:600"><span class="dot" style="background:${r.c.color}"></span>${esc(r.c.name)}</span>
+      return `<details class="bd-row" ${r.n ? '' : 'data-empty'}><summary><div class="bd-top"><span class="pill" style="font-weight:600"><span class="dot" style="background:${r.c.color}"></span>${esc(r.c.name)}</span>
         <span class="num ${isOver ? 'over' : ''}">${isOver ? '⚠ ' : ''}${fmt0(r.spent)}${r.b ? ` <span class="muted">/ ${fmt0(r.b)}</span>` : ''}</span></div>
         ${r.b ? `<div class="bar"><span style="width:${Math.min(p, 1) * 100}%;background:${isOver ? 'var(--bad)' : r.c.color}"></span></div>` : ''}
-        <div class="bd-sub"><span>${r.n} ${r.n === 1 ? 'moviment' : 'moviments'}</span>${r.b ? `<span class="${isOver ? 'over' : ''}">${pct(p)} · ${isOver ? 'passat ' + fmt0(r.spent - r.b) : 'queden ' + fmt0(r.b - r.spent)}</span>` : ''}</div></div>`;
+        <div class="bd-sub"><span class="bd-n">${r.n} ${r.n === 1 ? 'moviment' : 'moviments'}</span>${r.b ? `<span class="${isOver ? 'over' : ''}">${pct(p)} · ${isOver ? 'passat ' + fmt0(r.spent - r.b) : 'queden ' + fmt0(r.b - r.spent)}</span>` : ''}</div></summary>
+        ${r.n ? `<div class="bd-moves">${moveListHTML(r.l)}</div>` : ''}</details>`;
     };
     return `${chips2x2(chipHTML('Pressupost', fmt0(tb), 'al mes', 'blue'), chipHTML('Gastat', fmt0(ts), tb ? pct(ts / tb) : '', 'orange'),
         chipHTML(ts > tb ? 'Passat' : 'Queda', fmt0(Math.abs(tb - ts)), '', ts > tb ? 'red' : 'green'), chipHTML('Categories passades', String(over.length), `de ${withB.length}`, over.length ? 'red' : 'green'))}
       ${withB.length ? `<h4 class="tight">Amb pressupost</h4><div class="clist">${withB.map(row).join('')}</div>` : '<p class="muted">Encara no hi ha pressupostos. Els pots posar a Configuració.</p>'}
-      ${noB.length || none ? `<h4 class="tight">Sense pressupost</h4><div class="clist">${noB.map(row).join('')}${none ? `<div class="bd-row"><div class="bd-top"><span class="pill pend-tag">Sense categoria</span><span class="num">${fmt0(none)}</span></div></div>` : ''}</div>` : ''}`;
+      ${noB.length || none ? `<h4 class="tight">Sense pressupost</h4><div class="clist">${noB.map(row).join('')}${none ? `<details class="bd-row"><summary><div class="bd-top"><span class="pill pend-tag">Sense categoria</span><span class="num">${fmt0(none)}</span></div>
+        <div class="bd-sub"><span class="bd-n">${noneL.length} ${noneL.length === 1 ? 'moviment' : 'moviments'}</span></div></summary><div class="bd-moves">${moveListHTML(noneL)}</div></details>` : ''}</div>` : ''}`;
+  }, after: root => {
+    $$('[data-tx]', root).forEach(el => {
+      const go = () => { const t = S.tx.find(x => x.id == el.dataset.tx); closePop(); openTx(t); };
+      el.addEventListener('click', go); el.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    });
   } });
 }
 function popMonthMoves(y, m) {

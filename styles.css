@@ -499,3 +499,12 @@ dialog.pop.full .fforecast { margin-bottom: 8px; }
 .bd-top { display: flex; justify-content: space-between; gap: 8px; align-items: center; font-size: 14px; }
 .bd-top .num { font-weight: 700; white-space: nowrap; }
 .bd-sub { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-2); }
+/* desplegable de moviments al pressupost */
+details.bd-row > summary { list-style: none; cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
+details.bd-row > summary::-webkit-details-marker { display: none; }
+details.bd-row[data-empty] > summary { cursor: default; }
+details.bd-row:not([data-empty]) .bd-n::after { content: " ›"; display: inline-block; margin-left: 2px; transition: transform .15s ease-out; }
+details.bd-row[open] .bd-n::after { transform: rotate(90deg); }
+details.bd-row:not([data-empty]) .bd-n { color: var(--income-ink); font-weight: 600; }
+.bd-moves { background: var(--surface-2); border-radius: 12px; padding: 2px 8px; margin-top: 8px; }
+.bd-moves .mitem { padding: 10px 4px; }
