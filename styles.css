@@ -403,3 +403,12 @@ table.annual { font-size: 14px; }
   .fv { writing-mode: vertical-rl; transform: rotate(180deg); margin-bottom: 6px; font-size: 11px; }
   .fcol.now .fv { font-size: 12px; }
 }
+/* saldo a pantalla completa: bloc de sota */
+dialog.pop.full .fbig { margin-bottom: 12px; }
+.ffocus { text-align: center; margin-top: 20px; }
+.ff-l { font-size: 13px; font-weight: 600; color: var(--hero-ink); }
+.ff-big { font-size: 40px; font-weight: 700; letter-spacing: -.03em; line-height: 1.1; color: #ffffff; font-variant-numeric: tabular-nums; }
+.ff-s { font-size: 14px; color: var(--hero-ink); margin-top: 2px; }
+.fforecast { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; background: rgb(255 255 255 / .16); border-radius: 18px; padding: 14px 18px; }
+.fforecast .ff-l { color: #ffffff; }
+.ff-v { font-size: 22px; font-weight: 700; color: #ffffff; white-space: nowrap; font-variant-numeric: tabular-nums; }

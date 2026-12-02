@@ -490,14 +490,21 @@ function popSaldoFull(D) {
   const cur = isCur ? new Date().getMonth() : fi.length - 1;
   openPop({ title: isCur ? 'Saldo de la compte' : 'Saldo a 31/12/' + y, sub: String(y), full: true, render: () => {
     const ticks = niceTicks(Math.max(1, ...fi)), hi = ticks[ticks.length - 1];
-    const h = Math.max(260, innerHeight - 300);
+    const h = Math.max(180, innerHeight - 500);
+    const start = balanceAt(`${y - 1}-12-31`), diff = now - start, avg = diff / Math.max(fi.length, 1);
     return `<div class="fbig">${fmt(now)}</div>
     <div class="fchart" style="height:${h}px">
       ${ticks.map(t => `<span class="fgl" style="bottom:${t / hi * 100}%"><b>${kfmt(t)}</b></span>`).join('')}
       <div class="fbars">${fi.map((v, i) => `<div class="fcol ${i === cur ? 'now' : ''}">
         <span class="fv"><span>${kfmt(v)}</span></span><span class="fb" style="height:${Math.max(0, v) / hi * 100}%"></span></div>`).join('')}</div>
     </div>
-    <div class="fmonths">${fi.map((_, i) => `<span class="${i === cur ? 'now' : ''}">${MSHORT[i]}</span>`).join('')}</div>`;
+    <div class="fmonths">${fi.map((_, i) => `<span class="${i === cur ? 'now' : ''}">${MSHORT[i]}</span>`).join('')}</div>
+    <div class="ffocus">
+      <div class="ff-l">Des de l'1 de gener</div>
+      <div class="ff-big">${diff >= 0 ? '+' : '−'}${fmt0(Math.abs(diff))}</div>
+      <div class="ff-s">${avg >= 0 ? '+' : '−'}${fmt0(Math.abs(avg))} al mes de mitjana</div>
+    </div>
+    ${isCur ? `<div class="fforecast"><div><div class="ff-l">Si seguiu així</div><div class="ff-s">d'aquí a un any tindreu</div></div><div class="ff-v">≈ ${fmt0(Math.round((now + avg * 12) / 100) * 100)}</div></div>` : ''}`;
   } });
 }
 /* ---- pop-ups de les quatre targetes */
