@@ -421,3 +421,24 @@ dialog.pop.full .fforecast { margin-bottom: 8px; }
 .flegend { display: flex; justify-content: flex-end; font-size: 12px; color: var(--hero-ink); margin-top: 6px; }
 .flegend span { display: inline-flex; align-items: center; gap: 6px; }
 .flegend i { width: 18px; border-top: 2.5px dashed #ffffff; }
+/* ---- ronda 7 */
+.ichips.two + .ichips.two { margin-top: 0; }
+.ichips.two .v { font-size: 17px; }
+.ftrend { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.ftrend polyline { fill: none; stroke: #ffffff; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.ftrend circle { fill: #ffffff; }
+.fv { margin-bottom: 12px; }
+/* moviments */
+.mv-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+.mv-bar input { flex: 1; min-width: 160px; }
+.mv-card { padding: 8px 16px 16px; }
+.mv-date { font-size: 12px; font-weight: 700; color: var(--text-2); padding: 12px 0 4px; border-bottom: 1px solid var(--border); }
+.mv { padding: 10px 0; border-bottom: 1px solid var(--grid); }
+.mv:last-child { border-bottom: 0; }
+.mv-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.mv-t { border: 0; background: transparent; padding: 0; font: inherit; font-size: 14px; font-weight: 600; color: var(--text); text-align: left; cursor: pointer; min-width: 0;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; line-height: 1.3; }
+.mv-amt { font-size: 14px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mv-edit { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: 8px; margin-top: 8px; align-items: center; }
+.mv-edit select { min-height: 36px; padding: 4px 8px; font-size: 13px; }
+.mv-fix { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--text); white-space: nowrap; }

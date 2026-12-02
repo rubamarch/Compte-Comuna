@@ -258,7 +258,7 @@ function moveListHTML(list, limit = 0) {
 }
 
 /* ---------- router ---------- */
-const routes = { resum: viewResum, despeses: () => viewList('expense'), ingressos: () => viewList('income'), mes: viewMes, importar: viewImport, config: viewConfig };
+const routes = { resum: viewResum, despeses: () => viewList('expense'), ingressos: () => viewList('income'), mes: viewMes, moviments: viewMoves, importar: viewImport, config: viewConfig };
 function current() { return (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'resum'; }
 function route() {
   if (!S.user) return;
@@ -368,6 +368,7 @@ function donutHTML(rows, center) {
   let acc = 0; const stops = rows.map(r => { const a = acc / tot * 360, b = (acc += r.v) / tot * 360; return `${r.color} ${a.toFixed(1)}deg ${Math.max(a, b - 1.5).toFixed(1)}deg, var(--surface) ${Math.max(a, b - 1.5).toFixed(1)}deg ${b.toFixed(1)}deg`; });
   return `<div class="donut" style="background:conic-gradient(${stops.join(',')})"><div>${center}</div></div>`;
 }
+function chips2x2(a, b, c, d) { return `<div class="ichips two">${a}${b}</div><div class="ichips two">${c}${d}</div>`; }
 function chipHTML(l, v, s = '', cls = '') { return `<div class="ichip ${cls}"><div class="l">${l}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`; }
 function catRows(expL, nm) {
   const groups = catsOf('expense').map(c => ({ id: c.id, name: c.name, color: c.color, budget: Number(c.budget) || 0 }))
@@ -474,9 +475,9 @@ function popSaldo(D) {
     const diff = now - start, mx = Math.max(...fi), mxi = fi.indexOf(mx);
     const vari = fi.map((v, i) => v - (i ? fi[i - 1] : start));
     const avg = diff / Math.max(fi.length, 1);
-    return `<div class="ichips four">${chipHTML('1 de gener', kfmt(start) + ' €')}${chipHTML(isCur ? 'Ara' : '31/12', kfmt(now) + ' €', '', 'blue')}
-      ${chipHTML('Variació', (diff >= 0 ? '+' : '') + kfmt(diff) + ' €', (avg >= 0 ? '+' : '') + kfmt(avg) + '/mes', diff < 0 ? 'red' : 'green')}
-      ${chipHTML('Màxim', kfmt(mx) + ' €', cap(MSHORT[mxi]))}</div>
+    return `${chips2x2(chipHTML('1 de gener', fmt0(start)), chipHTML(isCur ? 'Ara' : '31 de desembre', fmt0(now), '', 'blue'),
+      chipHTML('Variació', (diff >= 0 ? '+' : '−') + fmt0(Math.abs(diff)), '', diff < 0 ? 'red' : 'green'),
+      chipHTML('Al mes', (avg >= 0 ? '+' : '−') + fmt0(Math.abs(avg)), avg >= 0 ? 'de mitjana puja' : 'de mitjana baixa', avg < 0 ? 'red' : 'green'))}
       <h4 class="tight">Saldo a final de mes</h4>${lineHTML(fi, MSHORT.slice(0, upto).map(m => m.charAt(0).toUpperCase()), { h: 160 })}
       <h4 class="tight">Quant puja o baixa cada mes</h4>${colsHTML(vari.map((v, i) => ({ m: MSHORT[i].charAt(0).toUpperCase(), v })), { signed: true, fill: true })}`;
   } });
@@ -497,22 +498,22 @@ function popSaldoFull(D) {
       ${ticks.map(t => `<span class="fgl" style="bottom:${t / hi * 100}%"><b>${kfmt(t)}</b></span>`).join('')}
       <div class="fbars">${fi.map((v, i) => `<div class="fcol ${i === cur ? 'now' : ''}">
         <span class="fv"><span>${kfmt(v)}</span></span><span class="fb" style="height:${Math.max(0, v) / hi * 100}%"></span></div>`).join('')}</div>
-      ${(() => { // línia de tendència (regressió lineal)
-        const n = fi.length; if (n < 2) return '';
-        const mx = (n - 1) / 2, my = sum(fi) / n;
-        const b = sum(fi.map((v, i) => (i - mx) * (v - my))) / sum(fi.map((_, i) => (i - mx) ** 2)), a = my - b * mx;
-        const X = i => (i + 0.5) / n * 100, Y = v => 100 - Math.max(0, Math.min(hi, v)) / hi * 100;
-        return `<svg class="ftrend" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="${X(0)}" y1="${Y(a)}" x2="${X(n - 1)}" y2="${Y(a + b * (n - 1))}"/></svg>`;
-      })()}
+      <svg class="ftrend" aria-hidden="true"><polyline points=""/></svg>
     </div>
     <div class="fmonths">${fi.map((_, i) => `<span class="${i === cur ? 'now' : ''}">${MSHORT[i]}</span>`).join('')}</div>
-    ${fi.length > 1 ? '<div class="flegend"><span><i></i>Tendència</span></div>' : ''}
     <div class="ffocus">
       <div class="ff-l">Des de l'1 de gener</div>
       <div class="ff-big">${diff >= 0 ? '+' : '−'}${fmt0(Math.abs(diff))}</div>
       <div class="ff-s">${avg >= 0 ? '+' : '−'}${fmt0(Math.abs(avg))} al mes de mitjana</div>
     </div>
     ${isCur ? `<div class="fforecast"><div><div class="ff-l">Si seguiu així</div><div class="ff-s">d'aquí a un any tindreu</div></div><div class="ff-v">≈ ${fmt0(Math.round((now + avg * 12) / 100) * 100)}</div></div>` : ''}`;
+  }, after: root => {
+    const box = $('.fchart', root), svg = $('.ftrend', root); if (!box || !svg) return;
+    const r0 = box.getBoundingClientRect();
+    const pts = $$('.fb', root).map(el => { const r = el.getBoundingClientRect(); return [(r.left + r.width / 2 - r0.left).toFixed(1), (r.top - r0.top).toFixed(1)]; });
+    svg.setAttribute('viewBox', `0 0 ${r0.width} ${r0.height}`);
+    $('polyline', svg).setAttribute('points', pts.map(p => p.join(',')).join(' '));
+    svg.insertAdjacentHTML('beforeend', pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="3.5"/>`).join(''));
   } });
 }
 /* ---- pop-ups de les quatre targetes */
@@ -525,7 +526,9 @@ function popKInc(D) {
     const per = S.members.map(m => ({ name: m.name, color: m.color, v: sum(incL.filter(t => t.member_id === m.id), t => t.amount) })).filter(p => p.v);
     const other = tot - sum(per, p => p.v);
     if (other > 0.005) per.push({ name: 'Altres', color: '#94a3b8', v: other });
-    return `<div class="ichips four">${chipHTML('Total', fmt0(tot), '', 'blue')}${chipHTML('Al mes', fmt0(tot / nm))}${best ? chipHTML('Millor mes', cap(MSHORT[best.i]), fmt0(best.a)) : ''}${chipHTML('Moviments', String(incL.length))}</div>
+    const worstI = D.active.filter(r => r.a).sort((a, b) => a.a - b.a)[0];
+    return `${chips2x2(chipHTML('Total', fmt0(tot), '', 'blue'), chipHTML('Al mes', fmt0(tot / nm)),
+      best ? chipHTML('Millor mes', cap(best.n), fmt0(best.a), 'green') : '', worstI ? chipHTML('Pitjor mes', cap(worstI.n), fmt0(worstI.a), 'orange') : '')}
       <h4 class="tight">Per mes</h4>${colsHTML(monthItems(D, i => ({ parts: [{ v: mi[i], color: css('--income') }] })), { fill: true })}
       <h4 class="tight">Qui ho aporta</h4><div class="compact">${catListHTML2(per.slice(0, 3), tot)}</div>`;
   } });
@@ -536,7 +539,9 @@ function popKExp(D) {
     if (!expL.length) return '<div class="empty">Encara no hi ha despeses aquest any.</div>';
     const most = D.active.filter(r => r.b).sort((a, b) => b.b - a.b)[0];
     const fx = Array(12).fill(0); expL.filter(t => t.is_fixed).forEach(t => fx[Number(t.date.slice(5, 7)) - 1] += t.amount);
-    return `<div class="ichips four">${chipHTML('Total', fmt0(tot), '', 'orange')}${chipHTML('Al mes', fmt0(tot / nm))}${most ? chipHTML('Mes amb més', cap(MSHORT[most.i]), fmt0(most.b)) : ''}${chipHTML('Fixes', pct(fixed / tot))}</div>
+    const least = D.active.filter(r => r.b).sort((a, b) => a.b - b.b)[0];
+    return `${chips2x2(chipHTML('Total', fmt0(tot), '', 'orange'), chipHTML('Al mes', fmt0(tot / nm)),
+      least ? chipHTML('Millor mes', cap(least.n), fmt0(least.b), 'green') : '', most ? chipHTML('Pitjor mes', cap(most.n), fmt0(most.b), 'red') : '')}
       <div class="h4row"><h4 class="tight">Per mes</h4>${legendHTML([['Fixes', css('--expense')], ['Variables', css('--variable')]])}</div>
       ${colsHTML(monthItems(D, i => ({ parts: [{ v: fx[i], color: css('--expense') }, { v: me[i] - fx[i], color: css('--variable') }] })), { fill: true })}
       <h4 class="tight">On més gasteu</h4><div class="compact">${catListHTML2(byCategory(expL, 50).filter(r => r.id !== 'altres').slice(0, 3), tot)}</div>`;
@@ -548,8 +553,8 @@ function popKSav(D) {
     if (!active.length) return '<div class="empty">Encara no hi ha moviments aquest any.</div>';
     const sorted = [...active].sort((a, b) => b.s - a.s), best = sorted[0], worst = sorted[sorted.length - 1];
     const neg = active.filter(r => r.s < 0).length;
-    return `<div class="ichips four">${chipHTML('Total', fmt0(sav), '', sav < 0 ? 'red' : 'green')}${chipHTML('Al mes', fmt0(sav / nm))}
-      ${chipHTML('Millor mes', cap(MSHORT[best.i]), fmt0(best.s))}${chipHTML('Pitjor mes', cap(MSHORT[worst.i]), fmt0(worst.s), worst.s < 0 ? 'red' : '')}</div>
+    return `${chips2x2(chipHTML('Total', fmt0(sav), '', sav < 0 ? 'red' : 'green'), chipHTML('Al mes', fmt0(sav / nm)),
+      chipHTML('Millor mes', cap(best.n), fmt0(best.s), 'green'), chipHTML('Pitjor mes', cap(worst.n), fmt0(worst.s), worst.s < 0 ? 'red' : 'orange'))}
       <h4 class="tight">Per mes</h4>${colsHTML(monthItems(D, i => ({ v: D.mi[i] - D.me[i] })), { signed: true, fill: true })}
       <h4 class="tight">Mesos</h4><div class="ichips">${chipHTML('Amb estalvi', String(active.length - neg), '', 'green')}${chipHTML('Gastant més', String(neg), '', neg ? 'red' : '')}</div>`;
   } });
@@ -767,6 +772,54 @@ function popMonthMoves(y, m) {
       el.addEventListener('click', go); el.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
     });
   }, wide: false });
+}
+
+/* ---------- TOTS ELS MOVIMENTS ---------- */
+S.mv = { k: 'all', q: '', n: 60 };
+function viewMoves() {
+  const F = S.mv;
+  let list = S.tx;
+  if (F.k !== 'all') list = list.filter(t => t.kind === F.k);
+  if (F.q) { const q = norm(F.q); list = list.filter(t => norm(t.description + ' ' + (t.notes || '') + ' ' + catName(t.category_id) + ' ' + (memById(t.member_id)?.name || '')).includes(q)); }
+  const shown = list.slice(0, F.n);
+  const catOpts = (kind, sel) => catsOf(kind).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + `<option value="" ${catById(sel) ? '' : 'selected'}>Sense categoria</option>`;
+  const memOpts = sel => '<option value="">Ningú</option>' + S.members.map(m => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
+  let lastDate = '';
+  $('#view').innerHTML = `
+  <div class="mv-bar">
+    <div class="seg" id="mvKind">${[['all', 'Tots'], ['expense', 'Despeses'], ['income', 'Ingressos']].map(([k, n]) => `<button data-k="${k}" class="${F.k === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+    <input type="search" id="mvQ" placeholder="Cercar" aria-label="Cercar moviments" value="${esc(F.q)}">
+  </div>
+  <div class="card mv-card">
+    ${shown.length ? shown.map(t => {
+      const head = t.date !== lastDate ? `<div class="mv-date">${fmtDate(t.date)}</div>` : ''; lastDate = t.date;
+      const inc = t.kind === 'income';
+      return `${head}<div class="mv" data-id="${t.id}">
+        <div class="mv-top"><button class="mv-t" data-open="${t.id}">${esc(t.description) || esc(catName(t.category_id))}</button>
+          <span class="mv-amt ${inc ? 'pos' : ''}">${inc ? '+' : '−'}${fmt(t.amount)}</span></div>
+        <div class="mv-edit">
+          <select data-f="category_id" aria-label="Categoria">${catOpts(t.kind, t.category_id)}</select>
+          <select data-f="member_id" aria-label="Persona">${memOpts(t.member_id)}</select>
+          <label class="mv-fix"><input type="checkbox" data-f="is_fixed" ${t.is_fixed ? 'checked' : ''}> Fix</label>
+        </div></div>`;
+    }).join('') : '<div class="empty">No hi ha moviments.</div>'}
+    ${list.length > F.n ? `<div class="actions" style="justify-content:center;margin-top:12px"><button class="btn" id="mvMore">Veure'n més (${list.length - F.n})</button></div>` : ''}
+  </div>`;
+
+  $$('#mvKind button').forEach(b => b.onclick = () => { F.k = b.dataset.k; F.n = 60; route(); });
+  let qt; $('#mvQ').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; F.n = 60; route(); setTimeout(() => { const i = $('#mvQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 300); };
+  if ($('#mvMore')) $('#mvMore').onclick = () => { F.n += 60; const y0 = scrollY; route(); scrollTo(0, y0); };
+  $$('[data-open]').forEach(b => b.onclick = () => openTx(S.tx.find(t => t.id == b.dataset.open)));
+  $$('.mv').forEach(row => {
+    const t = S.tx.find(x => x.id == row.dataset.id);
+    $$('[data-f]', row).forEach(inp => inp.addEventListener('change', async () => {
+      const f = inp.dataset.f;
+      const v = f === 'is_fixed' ? inp.checked : (inp.value ? Number(inp.value) : null);
+      const { error } = await sb.from('transactions').update({ [f]: v }).eq('id', t.id);
+      if (error) { fail(error); route(); return; }
+      t[f] = v; toast('Desat');
+    }));
+  });
 }
 
 /* ---------- TRANSACTION DIALOG ---------- */
