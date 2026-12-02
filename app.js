@@ -175,18 +175,21 @@ if (window.Chart) Chart.register(valueLabels);
 /* ---------- popup genèric ---------- */
 let popCharts = [], popOnClose = null;
 const pchart = (id, cfg) => chart(id, cfg, popCharts);
-function openPop({ title, sub = '', render, after, onClose, wide = true }) {
+const lockBg = on => document.documentElement.classList.toggle('lock', on || $('#popDialog').open || $('#txDialog').open);
+function openPop({ title, sub = '', render, after, onClose, wide = true, full = false }) {
   const d = $('#popDialog');
+  d.classList.toggle('full', full);
   const draw = () => { popCharts.forEach(c => c.destroy()); popCharts = []; $('#popBody').innerHTML = render(); if (after) after($('#popBody'), draw); };
   $('#popTitle').textContent = title; $('#popSub').textContent = sub;
   d.classList.toggle('narrow', !wide);
   popOnClose = onClose || null;
   if (!d.open) d.showModal();
+  lockBg(true);
   draw(); $('#popBody').scrollTop = 0;
 }
 function closePop() { if ($('#popDialog').open) $('#popDialog').close(); }
 $('#popClose').onclick = closePop;
-$('#popDialog').addEventListener('close', () => { popCharts.forEach(c => c.destroy()); popCharts = []; const f = popOnClose; popOnClose = null; if (f) f(); });
+$('#popDialog').addEventListener('close', () => { lockBg(false); popCharts.forEach(c => c.destroy()); popCharts = []; const f = popOnClose; popOnClose = null; if (f) f(); });
 $('#popDialog').addEventListener('click', e => { if (e.target === e.currentTarget) closePop(); });
 const lineOpts = () => ({ maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, tooltip: tip }, scales: { y: moneyAxis, x: catAxis } });
 const barOpts = lineOpts;
@@ -313,17 +316,29 @@ function fluxRowsHTML(rows, series, withDiff) {
     ${series.map(s => `<div class="vbar"><span style="width:${r[s.k] / max * 76}%;background:${s.color}"></span><b style="color:${s.ink || s.color}">${fmt0(r[s.k])}</b></div>`).join('')}
     ${withDiff ? `<span class="diff ${r.s < 0 ? 'neg' : 'pos'}">${r.s < 0 ? '−' : '+'}${fmt0(Math.abs(r.s))}</span>` : ''}</div></div>`).join('')}</div>`;
 }
-// línia amb el valor de cada punt
-function lineHTML(vals, labels, { h = 190, color = 'var(--primary)' } = {}) {
+// línia: amb el valor de cada punt, o només amb eixos per orientar-se
+function niceTicks(hi) {
+  if (hi <= 0) return [0, 1];
+  const raw = hi / 3, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
+  const step = (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p, t = [];
+  for (let v = 0; v < hi + step * 0.999; v += step) t.push(v);
+  return t;
+}
+function lineHTML(vals, labels, { h = 190, color = 'var(--primary)', values = true, axis = false } = {}) {
   if (!vals.length) return '<div class="empty">Sense dades.</div>';
-  const lo = Math.min(0, ...vals), hi = Math.max(1, ...vals), n = vals.length;
-  const X = i => n === 1 ? 50 : i / (n - 1) * 100, Y = v => 14 + (1 - (v - lo) / (hi - lo)) * 80;
+  const n = vals.length, lo = Math.min(0, ...vals);
+  const ticks = axis ? niceTicks(Math.max(1, ...vals)) : null;
+  const hi = axis ? ticks[ticks.length - 1] : Math.max(1, ...vals);
+  const top = values ? 14 : 4, span = values ? 80 : 90;
+  const X = i => n === 1 ? 50 : i / (n - 1) * 100, Y = v => top + (1 - (v - lo) / (hi - lo)) * span;
   const d = vals.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(2)} ${Y(v).toFixed(2)}`).join(' ');
-  return `<div class="lchart" style="height:${h}px"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-      <path d="${d} L${X(n - 1)} 94 L${X(0)} 94 Z" fill="${color}" fill-opacity=".08"/>
+  return `<div class="lchart ${axis ? 'axis' : ''}" style="height:${h}px">
+    ${axis ? ticks.map(t => `<span class="gl" style="top:${Y(t)}%"><b>${kfmt(t)}</b></span>`).join('') : ''}
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <path d="${d} L${X(n - 1)} ${Y(lo)} L${X(0)} ${Y(lo)} Z" fill="${color}" fill-opacity=".08"/>
       <path d="${d}" fill="none" stroke="${color}" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>
-    ${vals.map((v, i) => `<span class="pt" style="left:${X(i)}%;top:${Y(v)}%;border-color:${color}"></span><span class="lb" style="left:${X(i)}%;top:${Y(v)}%">${kfmt(v)}</span>`).join('')}</div>
-    <div class="lmonths">${labels.map(l => `<span>${l}</span>`).join('')}</div>`;
+    ${vals.map((v, i) => `<span class="pt" style="left:${X(i)}%;top:${Y(v)}%;border-color:${color}"></span>${values ? `<span class="lb" style="left:${X(i)}%;top:${Y(v)}%">${kfmt(v)}</span>` : ''}`).join('')}</div>
+    <div class="lmonths ${axis ? 'axis' : ''}">${labels.map(l => `<span>${l}</span>`).join('')}</div>`;
 }
 // columnes apilades o amb signe, amb el total escrit a dalt
 function colsHTML(items, { signed = false, h = 130 } = {}) {
@@ -333,7 +348,7 @@ function colsHTML(items, { signed = false, h = 130 } = {}) {
   return `<div class="cols" style="height:${h}px">${items.map(it => {
     if (signed) {
       const hh = Math.max(2, Math.abs(it.v) / max * room);
-      return `<div><span class="t ${it.v < 0 ? 'neg' : ''}">${kfmt(it.v)}</span><span class="c rt" style="height:${hh}px;background:${it.v < 0 ? 'var(--bad)' : 'var(--good-bar)'}"></span><span class="m">${it.m}</span></div>`;
+      return `<div><span class="t ${it.v < 0 ? 'neg' : ''}">${it.t ?? kfmt(it.v)}</span><span class="c rt" style="height:${hh}px;background:${it.v < 0 ? 'var(--bad)' : 'var(--good-bar)'}"></span><span class="m">${it.m}</span></div>`;
     }
     const tot = sum(it.parts, p => p.v);
     return `<div><span class="t">${tot ? kfmt(tot) : ''}</span>${it.parts.slice().reverse().map((p, j) => `<span class="c ${j === 0 ? 'rt' : ''}" style="height:${p.v / max * room}px;background:${p.color}"></span>`).join('')}${tot ? '' : '<span class="zero"></span>'}<span class="m">${it.m}</span></div>`;
@@ -376,16 +391,16 @@ function viewResum() {
 
   $('#view').innerHTML = `
   <div class="first">
-    <section class="hero">
+    <section class="hero tap" data-pop="full" role="button" tabindex="0" aria-label="Saldo de la compte. Obrir el detall">
       <div class="top-l">${isCur ? 'Saldo de la compte' : 'Saldo a 31/12/' + y}</div>
       <div><div class="big ${bal < 0 ? 'neg' : ''}">${fmt(bal)}</div>${bals.length > 1 ? sparkHTML(bals) : ''}</div>
       <div class="chips">${contrib.map(c => `<span class="chip">${esc(c.m.name)} ${totC ? pct(c.v / totC) : '—'}</span>`).join('')}</div>
     </section>
     <div class="kpi4">
-      <div class="kpi"><div class="lbl">Ingressos</div><div class="val" style="color:var(--income-ink)">${fmt0(inc)}</div>${sparkHTML(mi.slice(0, upto), 'var(--income)')}<div class="sub">${fmt0(inc / nm)}/mes</div></div>
-      <div class="kpi"><div class="lbl">Despeses</div><div class="val" style="color:var(--expense-ink)">${fmt0(exp)}</div>${sparkHTML(me.slice(0, upto), 'var(--expense)')}<div class="sub">${fmt0(exp / nm)}/mes</div></div>
-      <div class="kpi"><div class="lbl">Estalvi</div><div class="val ${sav < 0 ? 'neg' : 'pos'}">${fmt0(sav)}</div>${sparkHTML(savs.map(v => Math.max(0, v)), 'var(--good-bar)')}<div class="sub">${fmt0(sav / nm)}/mes</div></div>
-      <div class="kpi"><div class="lbl">Taxa d'estalvi</div><div class="ring">${ringHTML(inc ? sav / inc : 0)}<div class="val pos" style="margin:0">${inc ? pct(sav / inc) : '—'}</div></div></div>
+      <div class="kpi tap" data-pop="kinc" role="button" tabindex="0"><div class="lbl">Ingressos</div><div class="val" style="color:var(--income-ink)">${fmt0(inc)}</div>${sparkHTML(mi.slice(0, upto), 'var(--income)')}<div class="sub">${fmt0(inc / nm)}/mes</div></div>
+      <div class="kpi tap" data-pop="kexp" role="button" tabindex="0"><div class="lbl">Despeses</div><div class="val" style="color:var(--expense-ink)">${fmt0(exp)}</div>${sparkHTML(me.slice(0, upto), 'var(--expense)')}<div class="sub">${fmt0(exp / nm)}/mes</div></div>
+      <div class="kpi tap" data-pop="ksav" role="button" tabindex="0"><div class="lbl">Estalvi</div><div class="val ${sav < 0 ? 'neg' : 'pos'}">${fmt0(sav)}</div>${sparkHTML(savs.map(v => Math.max(0, v)), 'var(--good-bar)')}<div class="sub">${fmt0(sav / nm)}/mes</div></div>
+      <div class="kpi tap" data-pop="krate" role="button" tabindex="0"><div class="lbl">Taxa d'estalvi</div><div class="ring">${ringHTML(inc ? sav / inc : 0)}<div class="val pos" style="margin:0">${inc ? pct(sav / inc) : '—'}</div></div></div>
     </div>
   </div>
   <div class="secs">
@@ -394,7 +409,7 @@ function viewResum() {
       ${fluxRowsHTML(active.map(r => ({ ...r, label: MSHORT[r.i] })), [{ k: 'a', color: css('--income'), ink: css('--income-ink') }, { k: 'b', color: css('--expense'), ink: css('--expense-ink') }])}</section>
     <section class="card"><div class="sec-h"><h3>Evolució del saldo</h3>${det('saldo')}</div>
       ${bals.length ? `<div class="sec-sub">De ${fmt0(balanceAt(`${y - 1}-12-31`))} a ${fmt0(bals[bals.length - 1])}</div>` : ''}
-      ${lineHTML(bals, MSHORT.slice(0, upto).map(m => m.charAt(0).toUpperCase()))}</section>
+      ${lineHTML(bals, MSHORT.slice(0, upto).map(m => m.charAt(0).toUpperCase()), { values: false, axis: true, h: 170 })}</section>
     <section class="card"><div class="sec-h"><h3>On van els diners</h3>${det('cats')}</div>
       ${cats.length ? `<div class="stack">${catsTop.map(r => `<span style="width:${r.v / te * 100}%;background:${r.color}"></span>`).join('')}</div>${catListHTML2(catsTop, te)}` : '<div class="empty">Encara no hi ha despeses.</div>'}</section>
     <section class="card"><div class="sec-h"><h3>Aportacions per persona</h3>${det('aport')}</div>
@@ -402,8 +417,12 @@ function viewResum() {
       <div class="pboxes">${contrib.map(c => `<div class="pbox"><div class="n">${esc(c.m.name)}</div><div class="v">${fmt0(c.v)}</div><div class="s">${c.n} aportacions</div></div>`).join('')}</div></section>
   </div>`;
 
-  const pops = { flux: popFlux, cats: popCats, saldo: popSaldo, aport: popAport };
-  $$('[data-pop]').forEach(el => el.onclick = () => pops[el.dataset.pop](resumData(S.year)));
+  const pops = { flux: popFlux, cats: popCats, saldo: popSaldo, aport: popAport, full: popSaldoFull, kinc: popKInc, kexp: popKExp, ksav: popKSav, krate: popKRate };
+  $$('[data-pop]').forEach(el => {
+    const go = e => { e.stopPropagation(); pops[el.dataset.pop](resumData(S.year)); };
+    el.onclick = go;
+    el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(e); } };
+  });
 }
 
 /* ---- pop-up: flux mensual */
@@ -449,12 +468,71 @@ function popSaldo(D) {
     const diff = now - start, mx = Math.max(...fi), mxi = fi.indexOf(mx);
     const vari = fi.map((v, i) => v - (i ? fi[i - 1] : start));
     const avg = diff / Math.max(fi.length, 1);
-    return `<div class="ichips">${chipHTML('1 de gener', fmt0(start))}${chipHTML(isCur ? 'Ara' : '31 de desembre', fmt0(now), '', 'blue')}
-      ${chipHTML('Variació', (diff >= 0 ? '+' : '−') + fmt0(Math.abs(diff)), (avg >= 0 ? '+' : '−') + fmt0(Math.abs(avg)) + '/mes', diff < 0 ? 'red' : 'green')}
-      ${chipHTML('Màxim', fmt0(mx), cap(MONTHS[mxi]))}
-      ${isCur && upto < 12 ? chipHTML('Final d\'any', '≈ ' + fmt0(now + avg * (12 - upto)), 'si seguiu així') : ''}</div>
-      <h4>Saldo a final de mes</h4>${lineHTML(fi, MSHORT.slice(0, upto).map(m => m.charAt(0).toUpperCase()), { h: 220 })}
-      <h4>Quant puja o baixa cada mes</h4>${colsHTML(vari.map((v, i) => ({ m: MSHORT[i].charAt(0).toUpperCase(), v })), { signed: true })}`;
+    return `<div class="ichips four">${chipHTML('1 de gener', kfmt(start) + ' €')}${chipHTML(isCur ? 'Ara' : '31/12', kfmt(now) + ' €', '', 'blue')}
+      ${chipHTML('Variació', (diff >= 0 ? '+' : '') + kfmt(diff) + ' €', (avg >= 0 ? '+' : '') + kfmt(avg) + '/mes', diff < 0 ? 'red' : 'green')}
+      ${chipHTML('Màxim', kfmt(mx) + ' €', cap(MSHORT[mxi]))}</div>
+      <h4 class="tight">Saldo a final de mes</h4>${lineHTML(fi, MSHORT.slice(0, upto).map(m => m.charAt(0).toUpperCase()), { h: 160 })}
+      <h4 class="tight">Quant puja o baixa cada mes</h4>${colsHTML(vari.map((v, i) => ({ m: MSHORT[i].charAt(0).toUpperCase(), v })), { signed: true, h: 110 })}`;
+  } });
+}
+
+/* ---- pop-up: saldo a pantalla completa, en blau */
+function popSaldoFull(D) {
+  const { y, upto, isCur } = D;
+  const start = balanceAt(`${y - 1}-12-31`), fi = MONTHS.slice(0, upto).map((_, i) => balanceAt(lastDay(y, i)));
+  const now = isCur ? balanceAt(todayISO()) : fi[fi.length - 1], diff = now - start, mx = Math.max(...fi);
+  openPop({ title: isCur ? 'Saldo de la compte' : 'Saldo a 31/12/' + y, sub: String(y), full: true, render: () => `
+    <div class="fbig">${fmt(now)}</div>
+    <div class="ichips four">${chipHTML('1 de gener', kfmt(start) + ' €')}${chipHTML('Variació', (diff >= 0 ? '+' : '') + kfmt(diff) + ' €')}
+      ${chipHTML('Màxim', kfmt(mx) + ' €', cap(MSHORT[fi.indexOf(mx)]))}${chipHTML('Al mes', (diff >= 0 ? '+' : '') + kfmt(diff / Math.max(fi.length, 1)) + ' €')}</div>
+    <h4>Saldo a final de cada mes</h4>
+    ${colsHTML(fi.map((v, i) => ({ m: MSHORT[i], parts: [{ v: Math.max(0, v), color: 'rgb(255 255 255 / .85)' }] })), { h: Math.max(220, Math.round(innerHeight * 0.45)) })}` });
+}
+/* ---- pop-ups de les quatre targetes */
+const monthItems = (D, f) => MSHORT.slice(0, D.upto).map((m, i) => ({ m: m.charAt(0).toUpperCase(), ...f(i) }));
+function popKInc(D) {
+  const { y, incL, mi, nm } = D, tot = sum(incL, t => t.amount);
+  openPop({ title: 'Ingressos', sub: String(y), render: () => {
+    if (!incL.length) return '<div class="empty">Encara no hi ha ingressos aquest any.</div>';
+    const best = D.active.filter(r => r.a).sort((a, b) => b.a - a.a)[0];
+    const cats = byCategory(incL, 6), per = S.members.map(m => ({ name: m.name, color: m.color, v: sum(incL.filter(t => t.member_id === m.id), t => t.amount) })).filter(p => p.v);
+    return `<div class="ichips">${chipHTML('Total', fmt0(tot), '', 'blue')}${chipHTML('Al mes', fmt0(tot / nm))}${best ? chipHTML('Millor mes', cap(best.n), fmt0(best.a)) : ''}</div>
+      <h4 class="tight">Per mes</h4>${colsHTML(monthItems(D, i => ({ parts: [{ v: mi[i], color: css('--income') }] })), { h: 140 })}
+      <h4 class="tight">Per persona</h4>${per.length ? catListHTML2(per, tot) : '<div class="empty">Sense aportacions.</div>'}
+      ${cats.length > 1 ? `<h4 class="tight">Per categoria</h4>${catListHTML2(cats, tot)}` : ''}`;
+  } });
+}
+function popKExp(D) {
+  const { y, expL, me, nm } = D, tot = sum(expL, t => t.amount), fixed = sum(expL.filter(t => t.is_fixed), t => t.amount);
+  openPop({ title: 'Despeses', sub: String(y), render: () => {
+    if (!expL.length) return '<div class="empty">Encara no hi ha despeses aquest any.</div>';
+    const most = D.active.filter(r => r.b).sort((a, b) => b.b - a.b)[0];
+    const fx = Array(12).fill(0); expL.filter(t => t.is_fixed).forEach(t => fx[Number(t.date.slice(5, 7)) - 1] += t.amount);
+    return `<div class="ichips four">${chipHTML('Total', fmt0(tot), '', 'orange')}${chipHTML('Al mes', fmt0(tot / nm))}${most ? chipHTML('Mes amb més', cap(most.n), fmt0(most.b)) : ''}${chipHTML('Fixes', pct(fixed / tot))}</div>
+      <h4 class="tight">Per mes</h4>${legendHTML([['Fixes', css('--expense')], ['Variables', css('--variable')]])}
+      ${colsHTML(monthItems(D, i => ({ parts: [{ v: fx[i], color: css('--expense') }, { v: me[i] - fx[i], color: css('--variable') }] })), { h: 140 })}
+      <h4 class="tight">On més gasteu</h4>${catListHTML2(byCategory(expL, 5), tot)}`;
+  } });
+}
+function popKSav(D) {
+  const { y, sav, nm, active } = D;
+  openPop({ title: 'Estalvi', sub: String(y), render: () => {
+    if (!active.length) return '<div class="empty">Encara no hi ha moviments aquest any.</div>';
+    const sorted = [...active].sort((a, b) => b.s - a.s), best = sorted[0], worst = sorted[sorted.length - 1];
+    return `<div class="ichips four">${chipHTML('Total', fmt0(sav), '', sav < 0 ? 'red' : 'green')}${chipHTML('Al mes', fmt0(sav / nm))}
+      ${chipHTML('Millor mes', cap(best.n), fmt0(best.s))}${chipHTML('Pitjor mes', cap(worst.n), fmt0(worst.s), worst.s < 0 ? 'red' : '')}</div>
+      <h4 class="tight">Per mes</h4>${colsHTML(monthItems(D, i => ({ v: D.mi[i] - D.me[i] })), { signed: true, h: 170 })}
+      <h4 class="tight">Acumulat</h4>${(() => { let acc = 0; return lineHTML(D.mi.slice(0, D.upto).map((v, i) => (acc += v - D.me[i])), MSHORT.slice(0, D.upto).map(m => m.charAt(0).toUpperCase()), { h: 150, color: 'var(--good-bar)' }); })()}`;
+  } });
+}
+function popKRate(D) {
+  const { y, inc, sav, mi, me, active } = D, rate = inc ? sav / inc : 0;
+  openPop({ title: "Taxa d'estalvi", sub: String(y), render: () => {
+    if (!active.length) return '<div class="empty">Encara no hi ha moviments aquest any.</div>';
+    const withInc = active.filter(r => r.a), best = [...withInc].sort((a, b) => b.s / b.a - a.s / a.a)[0];
+    return `<div class="donut-row"><div class="bigring">${ringHTML(rate).replace('width="64" height="64"', 'width="150" height="150"')}<span>${pct(rate)}</span></div>
+        <div class="ichips">${chipHTML('De cada 100 €', `en estalvieu ${Math.round(rate * 100)}`, '', 'green')}${best ? chipHTML('Millor mes', cap(best.n), pct(best.s / best.a)) : ''}${chipHTML('Estalviat', fmt0(sav))}</div></div>
+      <h4 class="tight">Taxa per mes</h4>${colsHTML(monthItems(D, i => { const r = mi[i] ? (mi[i] - me[i]) / mi[i] : 0; return { v: r, t: mi[i] ? Math.round(r * 100) + '%' : '' }; }), { signed: true, h: 160 })}`;
   } });
 }
 
@@ -604,7 +682,7 @@ function viewMes() {
     ${kpi('Saldo final', fmt(b1), 'Inici de mes: ' + fmt(b0), b1 < 0 ? 'neg' : '')}
   </div>
   <div class="grid cols2e">
-    <div class="card"><h3>Pressupost per categoria <small>${totBudget ? fmt(te) + ' de ' + fmt(totBudget) : '<a href="#/config">Definir pressupostos</a>'}</small></h3>
+    <div class="card"><h3>Pressupost per categoria ${totBudget ? `<small>${fmt0(te)} / ${fmt0(totBudget)}</small>` : ''}</h3>
       ${bRows.length ? `<div class="budget">${bRows.map(r => {
         const p = r.budget ? r.spent / r.budget : 0, over = r.budget && r.spent > r.budget;
         return `<div class="brow"><div class="bl"><span class="pill"><span class="dot" style="background:${r.c.color}"></span>${esc(r.c.name)}</span>
@@ -652,7 +730,7 @@ function viewMes() {
 function popMonthMoves(y, m) {
   openPop({ title: 'Moviments de ' + MONTHS[m], sub: String(y), render: () => {
     const mt = monthTx(y, m), inc = mt.filter(t => t.kind === 'income'), exp = mt.filter(t => t.kind === 'expense');
-    return miniKpis([['Ingressos', fmt(sum(inc, t => t.amount)), inc.length + ' moviments'], ['Despeses', fmt(sum(exp, t => t.amount)), exp.length + ' moviments']])
+    return `<div class="ichips">${chipHTML('Ingressos', fmt(sum(inc, t => t.amount)), inc.length + ' moviments', 'blue')}${chipHTML('Despeses', fmt(sum(exp, t => t.amount)), exp.length + ' moviments', 'orange')}</div>`
       + moveListHTML(mt);
   }, after: root => {
     $$('[data-tx]', root).forEach(el => {
@@ -685,12 +763,14 @@ function openTx(t, kind) {
   $('#txMember').value = t ? (t.member_id ?? '') : (dKind === 'income' && S.me ? S.me.id : '');
   $('#txFixed').checked = t ? t.is_fixed : !!catById(Number($('#txCat').value))?.is_fixed;
   $('#txDelete').classList.toggle('hidden', !t);
-  $('#txDialog').showModal();
+  $('#txDialog').showModal(); lockBg(true);
   if (!t) $('#txAmount').focus();
 }
 $$('#txKind button').forEach(b => b.onclick = () => { setKind(b.dataset.k); if (!editing) { $('#txCat').value = catsOf(dKind)[0]?.id ?? ''; $('#txFixed').checked = !!catById(Number($('#txCat').value))?.is_fixed; } });
 $('#txCat').onchange = () => { if (!editing) $('#txFixed').checked = !!catById(Number($('#txCat').value))?.is_fixed; };
 $('#txCancel').onclick = () => $('#txDialog').close();
+$('#txDialog').addEventListener('close', () => lockBg(false));
+$('#homeBtn').onclick = () => { S.year = new Date().getFullYear(); fillYears(); if (current() === 'resum') route(); else location.hash = '#/resum'; scrollTo({ top: 0 }); };
 $('#addBtn').onclick = () => openTx(null, current() === 'ingressos' ? 'income' : 'expense');
 $('#txForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -1001,8 +1081,8 @@ function viewConfig() {
           <button class="btn sm" data-pw="${m.id}">Contrasenya</button></div>`).join('')}
         <p class="muted" style="font-size:13px;margin:12px 0 0">L'usuari per entrar no pot tenir espais. Majúscules i minúscules compten igual.</p></div>
       <div class="card"><h3>Saldo inicial</h3>
-        <div class="form-inline"><label>Saldo (€)<input id="opBal" inputmode="decimal" value="${String(S.settings.opening_balance).replace('.', ',')}"></label><label>A data de<input type="date" id="opDate" value="${S.settings.opening_date}"></label><button class="btn" id="saveOp">Desar</button></div>
-        <p class="muted" style="font-size:13px;margin:12px 0 0">El saldo que tenia la compte el dia indicat, abans de cap moviment. S'omple sol si importes un extracte amb columna de saldo.</p></div>
+        <div class="oneline"><label>Saldo (€)<input id="opBal" inputmode="decimal" value="${String(S.settings.opening_balance).replace('.', ',')}"></label><label>Data<input type="date" id="opDate" value="${S.settings.opening_date}"></label><button class="btn" id="saveOp">Desar</button></div>
+        <p class="muted" style="font-size:13px;margin:8px 0 0">Saldo abans del primer moviment.</p></div>
       ${installEvt ? '<div class="card"><h3>App al mòbil</h3><button class="btn primary" id="installX">Instal·lar l\'app</button></div>' : ''}
       <div class="card"><h3>Còpia de seguretat</h3><button class="btn" id="exportX">Descarregar Excel</button></div>
     </div>
