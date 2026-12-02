@@ -775,42 +775,68 @@ function popMonthMoves(y, m) {
 }
 
 /* ---------- TOTS ELS MOVIMENTS ---------- */
-S.mv = { k: 'all', q: '', n: 60 };
+S.mv = { k: 'all', m: 'all', p: 'all', q: '', n: 80, open: null, showF: false };
 function viewMoves() {
-  const F = S.mv;
-  let list = S.tx;
+  const F = S.mv, y = S.year;
+  let list = yearTx(y);
   if (F.k !== 'all') list = list.filter(t => t.kind === F.k);
-  if (F.q) { const q = norm(F.q); list = list.filter(t => norm(t.description + ' ' + (t.notes || '') + ' ' + catName(t.category_id) + ' ' + (memById(t.member_id)?.name || '')).includes(q)); }
+  if (F.m !== 'all') list = list.filter(t => Number(t.date.slice(5, 7)) - 1 === Number(F.m));
+  if (F.p !== 'all') list = list.filter(t => String(t.member_id ?? 'none') === F.p);
+  if (F.q) { const q = norm(F.q); list = list.filter(t => norm(t.description + ' ' + (t.notes || '') + ' ' + catName(t.category_id)).includes(q)); }
+  const nF = (F.k !== 'all') + (F.m !== 'all') + (F.p !== 'all') + (!!F.q);
+  const inc = sum(list.filter(t => t.kind === 'income'), t => t.amount), exp = sum(list.filter(t => t.kind === 'expense'), t => t.amount);
   const shown = list.slice(0, F.n);
   const catOpts = (kind, sel) => catsOf(kind).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + `<option value="" ${catById(sel) ? '' : 'selected'}>Sense categoria</option>`;
   const memOpts = sel => '<option value="">Ningú</option>' + S.members.map(m => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
   let lastDate = '';
+
   $('#view').innerHTML = `
-  <div class="mv-bar">
-    <div class="seg" id="mvKind">${[['all', 'Tots'], ['expense', 'Despeses'], ['income', 'Ingressos']].map(([k, n]) => `<button data-k="${k}" class="${F.k === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-    <input type="search" id="mvQ" placeholder="Cercar" aria-label="Cercar moviments" value="${esc(F.q)}">
+  <div class="month-bar">
+    <select id="mvM" aria-label="Mes"><option value="all">Tot l'any ${y}</option>${MONTHS.map((n, i) => `<option value="${i}" ${String(i) === String(F.m) ? 'selected' : ''}>${cap(n)}</option>`).join('')}</select>
+    <button class="btn ${F.showF || nF ? 'on' : ''}" id="mvFBtn" aria-expanded="${!!F.showF}">
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M4.5 8h7M7 12h2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Filtres${nF ? ' · ' + nF : ''}</button>
   </div>
+  <div class="card filters ${F.showF ? '' : 'hidden'}">
+    <div class="frow">
+      <label>Tipus<select id="mvK"><option value="all">Tots</option><option value="expense" ${F.k === 'expense' ? 'selected' : ''}>Despeses</option><option value="income" ${F.k === 'income' ? 'selected' : ''}>Ingressos</option></select></label>
+      <label>Persona<select id="mvP"><option value="all">Totes</option>${S.members.map(m => `<option value="${m.id}" ${String(m.id) === F.p ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}<option value="none" ${F.p === 'none' ? 'selected' : ''}>Ningú</option></select></label>
+      <label>Descripció<input type="search" id="mvQ" placeholder="p. ex. Mercadona" value="${esc(F.q)}"></label>
+    </div>
+    ${nF ? '<div><button class="btn ghost sm" id="mvClear">Treure els filtres</button></div>' : ''}
+  </div>
+  <div class="ichips three" style="margin-bottom:12px">${chipHTML('Moviments', String(list.length))}${chipHTML('Ingressos', fmt0(inc), '', 'blue')}${chipHTML('Despeses', fmt0(exp), '', 'orange')}</div>
   <div class="card mv-card">
-    ${shown.length ? shown.map(t => {
+    ${shown.length ? shown.map((t, i) => {
       const head = t.date !== lastDate ? `<div class="mv-date">${fmtDate(t.date)}</div>` : ''; lastDate = t.date;
-      const inc = t.kind === 'income';
-      return `${head}<div class="mv" data-id="${t.id}">
-        <div class="mv-top"><button class="mv-t" data-open="${t.id}">${esc(t.description) || esc(catName(t.category_id))}</button>
-          <span class="mv-amt ${inc ? 'pos' : ''}">${inc ? '+' : '−'}${fmt(t.amount)}</span></div>
-        <div class="mv-edit">
-          <select data-f="category_id" aria-label="Categoria">${catOpts(t.kind, t.category_id)}</select>
-          <select data-f="member_id" aria-label="Persona">${memOpts(t.member_id)}</select>
+      const isInc = t.kind === 'income', open = F.open === t.id, who = memById(t.member_id)?.name;
+      return `${head}<div class="mv ${open ? 'open' : ''}" data-id="${t.id}">
+        <button class="mv-row" data-tog="${t.id}" aria-expanded="${open}">
+          <span class="mv-n">${i + 1}</span>
+          <span class="mv-body"><span class="mv-t">${esc(t.description) || esc(catName(t.category_id))}</span>
+            <span class="mv-s">${esc(catName(t.category_id))}${who ? ' · ' + esc(who) : ''}${t.is_fixed ? ' · fix' : ''}</span></span>
+          <span class="mv-amt ${isInc ? 'pos' : ''}">${isInc ? '+' : '−'}${fmt(t.amount)}</span>
+        </button>
+        ${open ? `<div class="mv-edit">
+          <label>Categoria<select data-f="category_id">${catOpts(t.kind, t.category_id)}</select></label>
+          <label>Persona<select data-f="member_id">${memOpts(t.member_id)}</select></label>
           <label class="mv-fix"><input type="checkbox" data-f="is_fixed" ${t.is_fixed ? 'checked' : ''}> Fix</label>
-        </div></div>`;
-    }).join('') : '<div class="empty">No hi ha moviments.</div>'}
+          <button class="btn sm" data-full="${t.id}">Editar tot</button>
+        </div>` : ''}</div>`;
+    }).join('') : '<div class="empty">No hi ha moviments amb aquests filtres.</div>'}
     ${list.length > F.n ? `<div class="actions" style="justify-content:center;margin-top:12px"><button class="btn" id="mvMore">Veure'n més (${list.length - F.n})</button></div>` : ''}
   </div>`;
 
-  $$('#mvKind button').forEach(b => b.onclick = () => { F.k = b.dataset.k; F.n = 60; route(); });
-  let qt; $('#mvQ').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; F.n = 60; route(); setTimeout(() => { const i = $('#mvQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 300); };
-  if ($('#mvMore')) $('#mvMore').onclick = () => { F.n += 60; const y0 = scrollY; route(); scrollTo(0, y0); };
-  $$('[data-open]').forEach(b => b.onclick = () => openTx(S.tx.find(t => t.id == b.dataset.open)));
-  $$('.mv').forEach(row => {
+  const upd = () => { F.n = 80; F.open = null; route(); };
+  $('#mvM').onchange = e => { F.m = e.target.value; upd(); };
+  $('#mvFBtn').onclick = () => { F.showF = !F.showF; route(); };
+  $('#mvK').onchange = e => { F.k = e.target.value; upd(); };
+  $('#mvP').onchange = e => { F.p = e.target.value; upd(); };
+  if ($('#mvClear')) $('#mvClear').onclick = () => { F.k = 'all'; F.p = 'all'; F.q = ''; F.m = 'all'; upd(); };
+  let qt; $('#mvQ').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; upd(); setTimeout(() => { const i = $('#mvQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 300); };
+  if ($('#mvMore')) $('#mvMore').onclick = () => { F.n += 80; const y0 = scrollY; route(); scrollTo(0, y0); };
+  $$('[data-tog]').forEach(b => b.onclick = () => { const id = Number(b.dataset.tog); F.open = F.open === id ? null : id; const y0 = scrollY; route(); scrollTo(0, y0); });
+  $$('[data-full]').forEach(b => b.onclick = () => openTx(S.tx.find(t => t.id == b.dataset.full)));
+  $$('.mv.open').forEach(row => {
     const t = S.tx.find(x => x.id == row.dataset.id);
     $$('[data-f]', row).forEach(inp => inp.addEventListener('change', async () => {
       const f = inp.dataset.f;
@@ -818,6 +844,7 @@ function viewMoves() {
       const { error } = await sb.from('transactions').update({ [f]: v }).eq('id', t.id);
       if (error) { fail(error); route(); return; }
       t[f] = v; toast('Desat');
+      const y0 = scrollY; route(); scrollTo(0, y0);
     }));
   });
 }
