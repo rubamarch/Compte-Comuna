@@ -480,3 +480,22 @@ dialog.pop.full .fforecast { margin-bottom: 8px; }
 .rgroup .rule-row { padding: 6px 4px 6px 22px; }
 .rgroup .rule-row { grid-template-columns: minmax(0, 1fr) auto auto auto; }
 @media (max-width: 900px) { .rgroup .rule-row { grid-template-columns: minmax(0, 1fr) auto; } .rule-row > .btn { justify-self: end; } }
+/* ---- regles editables */
+.rule-open { border: 0; background: transparent; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rule-open code { text-decoration: underline dotted var(--surface-3); text-underline-offset: 3px; }
+.rule-edit { background: var(--surface-2); border-radius: 14px; padding: 12px; margin: 6px 0; display: flex; flex-direction: column; gap: 10px; }
+.rule-edit select, .rule-edit input { background: var(--surface); }
+/* ---- repartiment del pressupost */
+.bsplit { background: var(--surface-2); border-radius: 16px; padding: 14px; margin-bottom: 16px; }
+.bsplit-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 10px; font-size: 14px; font-weight: 600; color: var(--text-2); }
+.bsplit-h strong { font-size: 20px; color: var(--text); }
+.bsplit .stack { margin-bottom: 10px; }
+.bsplit-l { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
+.bsplit-l > span { display: inline-flex; align-items: center; gap: 6px; }
+/* ---- detall del pressupost */
+#budgetCard { cursor: pointer; }
+#budgetCard:hover { border-color: var(--primary); }
+.bd-row { display: flex; flex-direction: column; gap: 6px; }
+.bd-top { display: flex; justify-content: space-between; gap: 8px; align-items: center; font-size: 14px; }
+.bd-top .num { font-weight: 700; white-space: nowrap; }
+.bd-sub { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-2); }

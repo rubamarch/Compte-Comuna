@@ -728,7 +728,7 @@ function viewMes() {
     ${kpi('Saldo final', fmt(b1), 'Inici de mes: ' + fmt(b0), b1 < 0 ? 'neg' : '')}
   </div>
   <div class="grid cols2e">
-    <div class="card"><h3>Pressupost per categoria ${totBudget ? `<small>${fmt0(te)} / ${fmt0(totBudget)}</small>` : ''}</h3>
+    <div class="card tap" id="budgetCard" role="button" tabindex="0" aria-label="Pressupost per categoria. Obrir el detall"><h3>Pressupost per categoria ${totBudget ? `<small>${fmt0(te)} / ${fmt0(totBudget)}</small>` : ''}</h3>
       ${bRows.length ? `<div class="budget">${bRows.map(r => {
         const p = r.budget ? r.spent / r.budget : 0, over = r.budget && r.spent > r.budget;
         return `<div class="brow"><div class="bl"><span class="pill"><span class="dot" style="background:${r.c.color}"></span>${esc(r.c.name)}</span>
@@ -771,7 +771,32 @@ function viewMes() {
   $('#mNext').onclick = () => { if (S.month === 11) { S.month = 0; S.year++; fillYears(); } else S.month++; route(); };
   $$('[data-m]').forEach(tr => tr.onclick = () => { S.month = Number(tr.dataset.m); route(); scrollTo({ top: 0, behavior: 'smooth' }); });
   if ($('#allMoves')) $('#allMoves').onclick = () => popMonthMoves(y, m);
+  $('#budgetCard').onclick = () => popBudget(y, m);
+  $('#budgetCard').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); popBudget(y, m); } };
   bindTxClicks();
+}
+function popBudget(y, m) {
+  openPop({ title: 'Pressupost de ' + MONTHS[m], sub: String(y), render: () => {
+    const exp = monthTx(y, m).filter(t => t.kind === 'expense');
+    const rows = catsOf('expense').filter(c => !c.return_member_id).map(c => {
+      const l = exp.filter(t => t.category_id === c.id);
+      return { c, spent: sum(l, t => t.amount), n: l.length, b: Number(c.budget) || 0 };
+    });
+    const none = sum(exp.filter(t => !catById(t.category_id)), t => t.amount);
+    const withB = rows.filter(r => r.b).sort((a, b) => b.spent / b.b - a.spent / a.b), noB = rows.filter(r => !r.b && r.spent).sort((a, b) => b.spent - a.spent);
+    const tb = sum(withB, r => r.b), ts = sum(withB, r => r.spent), over = withB.filter(r => r.spent > r.b);
+    const row = r => {
+      const p = r.b ? r.spent / r.b : 0, isOver = r.b && r.spent > r.b;
+      return `<div class="bd-row"><div class="bd-top"><span class="pill" style="font-weight:600"><span class="dot" style="background:${r.c.color}"></span>${esc(r.c.name)}</span>
+        <span class="num ${isOver ? 'over' : ''}">${isOver ? '⚠ ' : ''}${fmt0(r.spent)}${r.b ? ` <span class="muted">/ ${fmt0(r.b)}</span>` : ''}</span></div>
+        ${r.b ? `<div class="bar"><span style="width:${Math.min(p, 1) * 100}%;background:${isOver ? 'var(--bad)' : r.c.color}"></span></div>` : ''}
+        <div class="bd-sub"><span>${r.n} ${r.n === 1 ? 'moviment' : 'moviments'}</span>${r.b ? `<span class="${isOver ? 'over' : ''}">${pct(p)} · ${isOver ? 'passat ' + fmt0(r.spent - r.b) : 'queden ' + fmt0(r.b - r.spent)}</span>` : ''}</div></div>`;
+    };
+    return `${chips2x2(chipHTML('Pressupost', fmt0(tb), 'al mes', 'blue'), chipHTML('Gastat', fmt0(ts), tb ? pct(ts / tb) : '', 'orange'),
+        chipHTML(ts > tb ? 'Passat' : 'Queda', fmt0(Math.abs(tb - ts)), '', ts > tb ? 'red' : 'green'), chipHTML('Categories passades', String(over.length), `de ${withB.length}`, over.length ? 'red' : 'green'))}
+      ${withB.length ? `<h4 class="tight">Amb pressupost</h4><div class="clist">${withB.map(row).join('')}</div>` : '<p class="muted">Encara no hi ha pressupostos. Els pots posar a Configuració.</p>'}
+      ${noB.length || none ? `<h4 class="tight">Sense pressupost</h4><div class="clist">${noB.map(row).join('')}${none ? `<div class="bd-row"><div class="bd-top"><span class="pill pend-tag">Sense categoria</span><span class="num">${fmt0(none)}</span></div></div>` : ''}</div>` : ''}`;
+  } });
 }
 function popMonthMoves(y, m) {
   openPop({ title: 'Moviments de ' + MONTHS[m], sub: String(y), render: () => {
@@ -1132,8 +1157,15 @@ async function doImport() {
 }
 
 /* ---------- CONFIG ---------- */
+function budgetSplitHTML() {
+  const cs = catsOf('expense').filter(c => Number(c.budget) > 0).sort((a, b) => b.budget - a.budget), tot = sum(cs, c => c.budget);
+  if (!tot) return '<div class="bsplit"><div class="muted" style="font-size:13px">Encara no hi ha pressupostos. Escriu-los a cada categoria.</div></div>';
+  return `<div class="bsplit"><div class="bsplit-h"><span>Pressupost total</span><strong>${fmt0(tot)} al mes</strong></div>
+    <div class="stack">${cs.map(c => `<span style="width:${c.budget / tot * 100}%;background:${c.color}"></span>`).join('')}</div>
+    <div class="bsplit-l">${cs.map(c => `<span><span class="dot" style="background:${c.color}"></span>${esc(c.name)} <b>${pct(c.budget / tot)}</b></span>`).join('')}</div></div>`;
+}
 function catEditorHTML(kind) {
-  return `${kind === 'expense' ? '<p class="muted" style="font-size:13px;margin:0 0 12px">Color · nom · pressupost mensual · fixa. "Fixa" marca per defecte les despeses noves d\'aquesta categoria com a fixes.</p>' : ''}
+  return `${kind === 'expense' ? budgetSplitHTML() : ''}${kind === 'expense' ? '<p class="muted" style="font-size:13px;margin:0 0 12px">Color · nom · pressupost mensual · fixa. "Fixa" marca per defecte les despeses noves d\'aquesta categoria com a fixes.</p>' : ''}
   <div>${catsOf(kind).map(c => `
     <div class="cfg-row ${kind === 'income' ? 'inc' : ''}" data-cat="${c.id}">
       <input type="color" value="${c.color}" data-f="color" aria-label="Color de ${esc(c.name)}">
@@ -1154,6 +1186,7 @@ function bindCatEditor(root, kind, redraw) {
       const { error } = await sb.from('categories').update({ [f]: v }).eq('id', id);
       if (error) return fail(error);
       Object.assign(catById(id), { [f]: v }); toast('Desat');
+      if ((f === 'budget' || f === 'color') && $('.bsplit', root)) $('.bsplit', root).outerHTML = budgetSplitHTML();
     }));
   });
   $$('[data-del]', root).forEach(b => b.onclick = async () => {
@@ -1190,10 +1223,22 @@ function rulesEditorHTML() {
 }
 function ruleRowHTML(r, withCat = true) {
   const d = r.created_at ? fmtDate(r.created_at.slice(0, 10)) : '';
-  return `<div class="rule-row" data-q="${esc(norm(r.pattern + ' ' + catName(r.category_id)))}"><span><code>${esc(r.pattern)}</code></span>
+  if (S.ruleEdit === r.id) {
+    return `<div class="rule-edit" data-q="${esc(norm(r.pattern + ' ' + catName(r.category_id)))}" data-rid="${r.id}">
+      <label>El concepte conté<input data-re="pattern" value="${esc(r.pattern)}"></label>
+      <div class="grid2">
+        <label>Categoria<select data-re="category_id">${['expense', 'income'].map(k => `<optgroup label="${k === 'expense' ? 'Despeses' : 'Ingressos'}">${catsOf(k).map(c => `<option value="${c.id}" ${c.id === r.category_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
+        <label>Persona<select data-re="member_id"><option value="">—</option>${S.members.map(m => `<option value="${m.id}" ${m.id === r.member_id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+      </div>
+      <div class="actions"><button class="btn ghost sm danger" data-delrule="${r.id}">Esborrar</button><span class="sp"></span>
+        <button class="btn sm" data-recancel>Cancel·lar</button><button class="btn primary sm" data-resave="${r.id}">Desar</button></div>
+    </div>`;
+  }
+  return `<div class="rule-row" data-q="${esc(norm(r.pattern + ' ' + catName(r.category_id)))}">
+    <button class="rule-open" data-reopen="${r.id}" aria-label="Editar la regla ${esc(r.pattern)}"><code>${esc(r.pattern)}</code></button>
     ${withCat ? `<span class="pill"><span class="dot" style="background:${catColor(r.category_id)}"></span>${esc(catName(r.category_id))}</span>` : `<span class="muted rm">${d}</span>`}
     <span class="muted rm">${esc(memById(r.member_id)?.name || '')}</span>
-    <button class="btn ghost sm danger" data-delrule="${r.id}" aria-label="Esborrar la regla ${esc(r.pattern)}">✕</button></div>`;
+    <button class="btn ghost sm" data-reopen="${r.id}" aria-label="Editar la regla ${esc(r.pattern)}"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M11 2.5l2.5 2.5L6 12.5H3.5V10z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></button></div>`;
 }
 function rulesListHTML() {
   if (!S.rules.length) return '<div class="empty">Sense regles</div>';
@@ -1206,12 +1251,23 @@ function rulesListHTML() {
   const order = [...catsOf('expense'), ...catsOf('income')].map(c => c.id).filter(id => groups.has(id)).concat(groups.has(0) ? [0] : []);
   return order.map(id => {
     const list = groups.get(id).sort((a, b) => a.pattern.localeCompare(b.pattern));
-    return `<details class="rgroup" data-g="${id}"><summary><span class="pill"><span class="dot" style="background:${id ? catColor(id) : '#94a3b8'}"></span>${esc(id ? catName(id) : 'Sense categoria')}</span><span class="muted">${list.length}</span></summary>
+    return `<details class="rgroup" data-g="${id}" ${list.some(r => r.id === S.ruleEdit) ? 'open' : ''}><summary><span class="pill"><span class="dot" style="background:${id ? catColor(id) : '#94a3b8'}"></span>${esc(id ? catName(id) : 'Sense categoria')}</span><span class="muted">${list.length}</span></summary>
       ${list.map(r => ruleRowHTML(r, false)).join('')}</details>`;
   }).join('');
 }
 function bindRulesEditor(root, redraw) {
-  $$('#rView button', root).forEach(b => b.onclick = () => { S.ruleView = b.dataset.v; redraw(); });
+  $$('#rView button', root).forEach(b => b.onclick = () => { S.ruleView = b.dataset.v; S.ruleEdit = null; redraw(); });
+  const keepScroll = () => { const y0 = $('#popBody').scrollTop; redraw(); $('#popBody').scrollTop = y0; };
+  $$('[data-reopen]', root).forEach(b => b.onclick = () => { S.ruleEdit = Number(b.dataset.reopen); keepScroll(); });
+  $$('[data-recancel]', root).forEach(b => b.onclick = () => { S.ruleEdit = null; keepScroll(); });
+  $$('[data-resave]', root).forEach(b => b.onclick = async () => {
+    const id = Number(b.dataset.resave), box = b.closest('.rule-edit');
+    const upd = { pattern: $('[data-re=pattern]', box).value.trim(), category_id: Number($('[data-re=category_id]', box).value), member_id: $('[data-re=member_id]', box).value ? Number($('[data-re=member_id]', box).value) : null };
+    if (!upd.pattern) return toast('Escriu el text a buscar');
+    const { error } = await sb.from('rules').update(upd).eq('id', id);
+    if (error) return fail(error);
+    Object.assign(S.rules.find(r => r.id === id), upd); S.ruleEdit = null; toast('Regla desada'); keepScroll();
+  });
   $('#addRule', root).onclick = async () => {
     const pattern = $('#rPat', root).value.trim(); if (!pattern) return toast('Escriu el text a buscar');
     const { data, error } = await sb.from('rules').insert({ pattern, category_id: Number($('#rCat', root).value), member_id: $('#rMem', root).value ? Number($('#rMem', root).value) : null }).select().single();
