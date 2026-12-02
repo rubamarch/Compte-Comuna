@@ -786,8 +786,38 @@ function popMonthMoves(y, m) {
   }, wide: false });
 }
 
+/* ---------- APRENDRE CATEGORIES ---------- */
+// Treu el nom del comerç d'una descripció del banc ("TARJETA VISA · MERCADONA ZARAGOZA" → "MERCADONA")
+const MK_SKIP = /TRANSFER|BIZUM|NOMINA|TRASPAS|INGRESO|LIQUIDACION|DEVOLUCION|RETORN/;
+const MK_STOP = new Set(['TARJ', 'TARJETA', 'VISA', 'MASTERCARD', 'COMPRA', 'COMPRAS', 'PAGO', 'PAG', 'RECIBO', 'ADEUDO', 'CARGO', 'CON', 'EN', 'DE', 'DEL', 'LA', 'EL', 'LES', 'LOS', 'LAS', 'SL', 'SA', 'SAU', 'SLU', 'TPV', 'WWW', 'COM', 'ES']);
+function merchantKey(desc) {
+  const d = norm(desc); if (!d || MK_SKIP.test(d)) return null;
+  const parts = d.split(' · '), m = parts.length > 1 ? parts.slice(1).join(' ') : parts[0];
+  const words = m.replace(/[^A-Z0-9&' ]/g, ' ').split(/\s+/).filter(w => w.length >= 3 && !/\d/.test(w) && !MK_STOP.has(w));
+  if (!words.length) return null;
+  return words[0].length >= 5 || words.length === 1 ? words[0] : words.slice(0, 2).join(' ');
+}
+// Quan poses una categoria a un moviment: desa la regla del comerç i categoritza els altres moviments iguals que no en tenen
+async function learnCategory(t, catId) {
+  if (!catId) return '';
+  const key = merchantKey(t.description); if (!key) return '';
+  const cur = matchRule(t.description, t.kind);
+  if (!(cur && cur.category_id === catId)) {
+    const { data, error } = await sb.from('rules').insert({ pattern: key, category_id: catId }).select().single();
+    if (error || !data) { console.warn(error); return ''; }
+    S.rules.push(data);
+  }
+  const others = S.tx.map(rawOf).filter(x => x.id !== t.id && !catById(x.category_id) && x.kind === t.kind && norm(x.description).includes(key));
+  if (others.length) {
+    const { error } = await sb.from('transactions').update({ category_id: catId }).in('id', others.map(x => x.id));
+    if (!error) others.forEach(x => { x.category_id = catId; S.tx[S.tx.findIndex(y => y.id === x.id)] = derive(x); });
+  }
+  return `${key} → ${catName(catId)}${others.length ? ` (i ${others.length} més)` : ''}`;
+}
+
 /* ---------- TOTS ELS MOVIMENTS ---------- */
-S.mv = { k: 'all', m: 'all', p: 'all', q: '', n: 80, open: null, showF: false };
+S.mv = { k: 'all', m: 'all', p: 'all', q: '', n: 80, open: null, showF: false, pend: false };
+const isPending = t => !catById(rawOf(t).category_id);
 function viewMoves() {
   const F = S.mv, y = S.year;
   let list = yearTx(y);
@@ -795,6 +825,8 @@ function viewMoves() {
   if (F.m !== 'all') list = list.filter(t => Number(t.date.slice(5, 7)) - 1 === Number(F.m));
   if (F.p !== 'all') list = list.filter(t => String(t.member_id ?? 'none') === F.p);
   if (F.q) { const q = norm(F.q); list = list.filter(t => norm(t.description + ' ' + (t.notes || '') + ' ' + catName(t.category_id)).includes(q)); }
+  const nPend = list.filter(isPending).length;
+  if (F.pend) list = list.filter(isPending);
   const nF = (F.k !== 'all') + (F.m !== 'all') + (F.p !== 'all') + (!!F.q);
   const inc = sum(list.filter(t => t.kind === 'income'), t => t.amount), exp = sum(list.filter(t => t.kind === 'expense'), t => t.amount);
   const shown = list.slice(0, F.n);
@@ -816,18 +848,23 @@ function viewMoves() {
     </div>
     ${nF ? '<div><button class="btn ghost sm" id="mvClear">Treure els filtres</button></div>' : ''}
   </div>
+  ${nPend || F.pend ? `<button class="pend-bar ${F.pend ? 'on' : ''}" id="mvPend">${F.pend ? 'Veure tots els moviments' : `<b>${nPend}</b> ${nPend === 1 ? 'moviment' : 'moviments'} sense categoria · Posar-los`}</button>` : ''}
   <div class="ichips three" style="margin-bottom:12px">${chipHTML('Moviments', String(list.length))}${chipHTML('Ingressos', fmt0(inc), '', 'blue')}${chipHTML('Despeses', fmt0(exp), '', 'orange')}</div>
   <div class="card mv-card">
     ${shown.length ? shown.map((t, i) => {
       const head = t.date !== lastDate ? `<div class="mv-date">${fmtDate(t.date)}</div>` : ''; lastDate = t.date;
       const isInc = t.kind === 'income', open = F.open === t.id, who = memById(t.member_id)?.name;
-      return `${head}<div class="mv ${open ? 'open' : ''}" data-id="${t.id}">
+      const pend = isPending(t);
+      const used = {}; S.tx.forEach(x => { const r = rawOf(x); if (r.kind === rawOf(t).kind && catById(r.category_id)) used[r.category_id] = (used[r.category_id] || 0) + 1; });
+      const quick = catsOf(rawOf(t).kind).filter(c => !c.return_member_id).sort((a, b) => (used[b.id] || 0) - (used[a.id] || 0)).slice(0, 6);
+      return `${head}<div class="mv ${open ? 'open' : ''} ${pend ? 'pending' : ''}" data-id="${t.id}">
         <button class="mv-row" data-tog="${t.id}" aria-expanded="${open}">
           <span class="mv-n">${i + 1}</span>
           <span class="mv-body"><span class="mv-t">${esc(t.description) || esc(catName(t.category_id))}</span>
-            <span class="mv-s">${esc(catName(t.category_id))}${who ? ' · ' + esc(who) : ''}${t.is_fixed ? ' · fix' : ''}</span></span>
+            <span class="mv-s">${pend ? '<span class="pend-tag">Sense categoria</span>' : esc(catName(t.category_id))}${who ? ' · ' + esc(who) : ''}${t.is_fixed ? ' · fix' : ''}</span></span>
           <span class="mv-amt ${amtPos(t) ? 'pos' : ''}">${amtTxt(t)}</span>
         </button>
+        ${open && pend ? `<div class="mv-quick">${quick.map(c => `<button class="qcat" data-qcat="${c.id}"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</button>`).join('')}</div>` : ''}
         ${open ? `<div class="mv-edit">
           <label>Categoria<select data-f="category_id">${catOpts(rawOf(t).kind, rawOf(t).category_id)}</select></label>
           <label>Persona<select data-f="member_id">${memOpts(rawOf(t).member_id)}</select></label>
@@ -845,19 +882,26 @@ function viewMoves() {
   $('#mvP').onchange = e => { F.p = e.target.value; upd(); };
   if ($('#mvClear')) $('#mvClear').onclick = () => { F.k = 'all'; F.p = 'all'; F.q = ''; F.m = 'all'; upd(); };
   let qt; $('#mvQ').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; upd(); setTimeout(() => { const i = $('#mvQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 300); };
+  if ($('#mvPend')) $('#mvPend').onclick = () => { F.pend = !F.pend; F.n = 80; F.open = null; route(); };
   if ($('#mvMore')) $('#mvMore').onclick = () => { F.n += 80; const y0 = scrollY; route(); scrollTo(0, y0); };
   $$('[data-tog]').forEach(b => b.onclick = () => { const id = Number(b.dataset.tog); F.open = F.open === id ? null : id; const y0 = scrollY; route(); scrollTo(0, y0); });
   $$('[data-full]').forEach(b => b.onclick = () => openTx(S.tx.find(t => t.id == b.dataset.full)));
   $$('.mv.open').forEach(row => {
     const t = rawOf(S.tx.find(x => x.id == row.dataset.id));
-    $$('[data-f]', row).forEach(inp => inp.addEventListener('change', async () => {
-      const f = inp.dataset.f;
-      const v = f === 'is_fixed' ? inp.checked : (inp.value ? Number(inp.value) : null);
+    const save = async (f, v) => {
       const { error } = await sb.from('transactions').update({ [f]: v }).eq('id', t.id);
       if (error) { fail(error); route(); return; }
-      t[f] = v; S.tx[S.tx.findIndex(x => x.id === t.id)] = derive(t); toast('Desat');
+      t[f] = v; S.tx[S.tx.findIndex(x => x.id === t.id)] = derive(t);
+      const learned = f === 'category_id' ? await learnCategory(t, v) : '';
+      toast(learned ? 'Après: ' + learned : 'Desat');
+      if (f === 'category_id' && F.pend) F.open = null;
       const y0 = scrollY; route(); scrollTo(0, y0);
+    };
+    $$('[data-f]', row).forEach(inp => inp.addEventListener('change', () => {
+      const f = inp.dataset.f;
+      save(f, f === 'is_fixed' ? inp.checked : (inp.value ? Number(inp.value) : null));
     }));
+    $$('[data-qcat]', row).forEach(b => b.onclick = () => save('category_id', Number(b.dataset.qcat)));
   });
 }
 
@@ -904,11 +948,13 @@ $('#txForm').addEventListener('submit', async e => {
     member_id: $('#txMember').value ? Number($('#txMember').value) : null,
     description: $('#txDesc').value.trim(), notes: $('#txNotes').value.trim() || null, is_fixed: $('#txFixed').checked,
   };
+  const catChanged = editing && editing.category_id !== row.category_id;
   const q = editing ? sb.from('transactions').update(row).eq('id', editing.id).select().single() : sb.from('transactions').insert(row).select().single();
   const { data, error } = await q;
   if (error) return fail(error);
   const dv = derive(data);
   if (editing) S.tx[S.tx.findIndex(t => t.id === editing.id)] = dv; else S.tx.push(dv);
+  if (catChanged) { const l = await learnCategory(data, row.category_id); if (l) setTimeout(() => toast('Après: ' + l), 1200); }
   S.tx.sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
   $('#txDialog').close(); toast(editing ? 'Moviment actualitzat' : 'Moviment afegit'); fillYears(); route();
 });
@@ -1022,7 +1068,7 @@ function buildPreview() {
     const rule = matchRule(desc, kind);
     let cat = rule && catById(rule.category_id)?.kind === kind ? rule.category_id : null;
     const member = rule?.member_id ?? null;
-    if (!cat) cat = kind === 'income' ? (member ? defInc?.id : defIncOther?.id) : defExp?.id;
+    if (!cat && kind === 'income' && member) cat = defInc?.id;
     IMP.rows.push({ date, amount: Math.abs(a), signedAmt: a, kind, description: desc, saldo: isFinite(saldo) ? saldo : null, hash,
       category_id: cat ?? null, member_id: member, dup: existing.has(hash), include: !existing.has(hash) });
   }
