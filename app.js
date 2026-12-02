@@ -1181,22 +1181,48 @@ function rulesEditorHTML() {
       <label>Persona<select id="rMem"><option value="">—</option>${S.members.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label>
       <button class="btn" id="addRule">Afegir</button></div>
     <p class="muted" style="font-size:13px;margin:0 0 12px">Per a les aportacions, crea una regla amb el nom que surt a la transferència de cadascú i tria Aportació i la persona.</p>
-    <input type="search" id="rQ" placeholder="Cercar regla" aria-label="Cercar regla" style="margin-bottom:8px">
-    <div id="rList">${S.rules.map(r => `
-      <div class="rule-row" data-q="${esc(norm(r.pattern + ' ' + catName(r.category_id)))}"><span><code>${esc(r.pattern)}</code></span>
-        <span class="pill"><span class="dot" style="background:${catColor(r.category_id)}"></span>${esc(catName(r.category_id))}</span>
-        <span class="muted rm">${esc(memById(r.member_id)?.name || '')}</span>
-        <button class="btn ghost sm danger" data-delrule="${r.id}" aria-label="Esborrar la regla ${esc(r.pattern)}">✕</button></div>`).join('') || '<div class="empty">Sense regles</div>'}</div>
+    <div class="rules-bar">
+      <div class="seg" id="rView">${[['cat', 'Per categoria'], ['new', 'Per data']].map(([k, n]) => `<button data-v="${k}" class="${(S.ruleView || 'cat') === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <input type="search" id="rQ" placeholder="Cercar regla" aria-label="Cercar regla">
+    </div>
+    <div id="rList">${rulesListHTML()}</div>
     <div class="actions" style="margin-top:16px"><span class="sp"></span><button class="btn sm" id="reapply">Tornar a aplicar les regles als moviments importats</button></div>`;
 }
+function ruleRowHTML(r, withCat = true) {
+  const d = r.created_at ? fmtDate(r.created_at.slice(0, 10)) : '';
+  return `<div class="rule-row" data-q="${esc(norm(r.pattern + ' ' + catName(r.category_id)))}"><span><code>${esc(r.pattern)}</code></span>
+    ${withCat ? `<span class="pill"><span class="dot" style="background:${catColor(r.category_id)}"></span>${esc(catName(r.category_id))}</span>` : `<span class="muted rm">${d}</span>`}
+    <span class="muted rm">${esc(memById(r.member_id)?.name || '')}</span>
+    <button class="btn ghost sm danger" data-delrule="${r.id}" aria-label="Esborrar la regla ${esc(r.pattern)}">✕</button></div>`;
+}
+function rulesListHTML() {
+  if (!S.rules.length) return '<div class="empty">Sense regles</div>';
+  if ((S.ruleView || 'cat') === 'new') {
+    const rows = [...S.rules].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || b.id - a.id);
+    return rows.map(r => ruleRowHTML(r)).join('');
+  }
+  const groups = new Map();
+  S.rules.forEach(r => { const k = catById(r.category_id) ? r.category_id : 0; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
+  const order = [...catsOf('expense'), ...catsOf('income')].map(c => c.id).filter(id => groups.has(id)).concat(groups.has(0) ? [0] : []);
+  return order.map(id => {
+    const list = groups.get(id).sort((a, b) => a.pattern.localeCompare(b.pattern));
+    return `<details class="rgroup" data-g="${id}"><summary><span class="pill"><span class="dot" style="background:${id ? catColor(id) : '#94a3b8'}"></span>${esc(id ? catName(id) : 'Sense categoria')}</span><span class="muted">${list.length}</span></summary>
+      ${list.map(r => ruleRowHTML(r, false)).join('')}</details>`;
+  }).join('');
+}
 function bindRulesEditor(root, redraw) {
+  $$('#rView button', root).forEach(b => b.onclick = () => { S.ruleView = b.dataset.v; redraw(); });
   $('#addRule', root).onclick = async () => {
     const pattern = $('#rPat', root).value.trim(); if (!pattern) return toast('Escriu el text a buscar');
     const { data, error } = await sb.from('rules').insert({ pattern, category_id: Number($('#rCat', root).value), member_id: $('#rMem', root).value ? Number($('#rMem', root).value) : null }).select().single();
     if (error) return fail(error);
     S.rules.push(data); redraw(); toast('Regla afegida');
   };
-  $('#rQ', root).oninput = e => { const q = norm(e.target.value); $$('.rule-row', root).forEach(r => r.classList.toggle('hidden', !!q && !r.dataset.q.includes(q))); };
+  $('#rQ', root).oninput = e => {
+    const q = norm(e.target.value);
+    $$('.rule-row', root).forEach(r => r.classList.toggle('hidden', !!q && !r.dataset.q.includes(q)));
+    $$('.rgroup', root).forEach(g => { const any = $$('.rule-row:not(.hidden)', g).length; g.classList.toggle('hidden', !!q && !any); if (q) g.open = !!any; });
+  };
   $$('[data-delrule]', root).forEach(b => b.onclick = async () => {
     const id = Number(b.dataset.delrule);
     const { error } = await sb.from('rules').delete().eq('id', id);

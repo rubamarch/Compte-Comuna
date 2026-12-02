@@ -1,7 +1,7 @@
 // Service worker de Compte Comuna.
 // Els fitxers de la web es demanen sempre a la xarxa primer, així els canvis arriben al moment;
 // la còpia guardada només s'usa si no hi ha connexió. Les dades de Supabase no es guarden mai.
-const CACHE = 'compte-comuna-v13';
+const CACHE = 'compte-comuna-v14';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './config.js', './manifest.webmanifest', './icons/icon-192.png'];
 const CDN = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 

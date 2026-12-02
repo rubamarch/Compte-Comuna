@@ -468,3 +468,15 @@ dialog.pop.full .fforecast { margin-bottom: 8px; }
 .mv-quick { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 10px 42px; }
 .qcat { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #f9a8d4; background: #ffffff; color: var(--text); border-radius: 99px; padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; min-height: 36px; }
 .qcat:hover { background: #fdf2f8; }
+/* ---- regles: per categoria o per data */
+.rules-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.rules-bar input { flex: 1; min-width: 150px; }
+.rgroup { border-bottom: 1px solid var(--grid); }
+.rgroup summary { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 4px; cursor: pointer; font-weight: 600; list-style: none; }
+.rgroup summary::-webkit-details-marker { display: none; }
+.rgroup summary::after { content: "›"; color: var(--text-2); font-size: 18px; transition: transform .15s ease-out; margin-left: 8px; }
+.rgroup[open] summary::after { transform: rotate(90deg); }
+.rgroup summary .muted { margin-left: auto; font-weight: 500; font-size: 13px; }
+.rgroup .rule-row { padding: 6px 4px 6px 22px; }
+.rgroup .rule-row { grid-template-columns: minmax(0, 1fr) auto auto auto; }
+@media (max-width: 900px) { .rgroup .rule-row { grid-template-columns: minmax(0, 1fr) auto; } .rule-row > .btn { justify-self: end; } }
