@@ -380,3 +380,9 @@ dialog.pop.full .pop-x:hover { background: rgb(255 255 255 / .28); }
   .fbig { font-size: 40px; }
 }
 dialog.pop { box-shadow: 0 -8px 40px rgb(15 23 42 / .25); }
+/* ---- ronda 5: pop-ups que s'ajusten a la pantalla, sense scroll */
+dialog.pop.fit { height: min(760px, calc(100svh - 48px)); }
+dialog.pop.fit .pop-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+dialog.pop.fit .pop-body > * { flex: none; }
+dialog.pop.fit .pop-body > .cols.fill { flex: 1 1 auto; min-height: 110px; height: auto; }
+.cols.fill > div { height: 100%; }
