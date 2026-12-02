@@ -1026,6 +1026,18 @@ function viewConfig() {
   };
 }
 
+/* ---------- app instal·lable (PWA) ---------- */
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e)));
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#installBtn').classList.remove('hidden'); });
+window.addEventListener('appinstalled', () => { installEvt = null; $('#installBtn').classList.add('hidden'); toast('App instal·lada'); });
+$('#installBtn').onclick = async () => {
+  if (!installEvt) return;
+  installEvt.prompt();
+  await installEvt.userChoice;
+  installEvt = null; $('#installBtn').classList.add('hidden');
+};
+
 sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') showLogin(); });
 boot();
 })();
