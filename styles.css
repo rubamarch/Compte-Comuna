@@ -603,7 +603,9 @@ body { padding-bottom: env(safe-area-inset-bottom); }
 
 /* ===== ajustos web: taula sense scroll, filtres alineats, capçalera fixa ===== */
 html { scrollbar-gutter: stable; }
-#addBtn { min-width: 168px; justify-content: center; text-align: center; }
+#addBtn { justify-content: center; text-align: center; white-space: nowrap; }
+.brand .logo { flex: none; }
+@media (min-width: 900px) { #addBtn { min-width: 168px; } }
 nav a { flex: none; }
 .cmtab { font-size: 13px; }
 @media (min-width: 900px) {
@@ -621,3 +623,11 @@ nav a { flex: none; }
 }
 @media (min-width: 900px) and (max-width: 1149px) { nav a { padding: 8px 9px; font-size: 13px; } .top { gap: 10px; } #addBtn { min-width: 150px; } }
 @media (min-width: 900px) and (max-width: 999px) { nav a { padding: 8px 7px; } #addBtn { min-width: 136px; font-size: 13px; padding-left: 10px; padding-right: 10px; } .top-right { gap: 6px; } }
+@media (max-width: 389px) {
+  .top-row { gap: 6px; } .top-right { gap: 4px; }
+  .top-right .btn { padding: 0 8px; font-size: 13px; }
+  .top-right select { padding-left: 8px; padding-right: 24px; background-position: right 6px center; }
+}
+@media (max-width: 899px) { #yearSel { flex: none; width: 84px; min-width: 0; } }
+@media (max-width: 389px) { #yearSel { width: 74px; } }
+@media (max-width: 359px) { .top-right .btn { padding: 0 6px; font-size: 12px; } #yearSel { width: 70px; } }
