@@ -661,7 +661,7 @@ function viewList(kind) {
     <select id="fM" aria-label="Mes">${MONTHS.map((n, i) => `<option value="${i}" ${String(i) === String(F.m) ? 'selected' : ''}>${cap(n)}</option>`).join('')}<option value="all" ${F.m === 'all' ? 'selected' : ''}>Tot l'any</option></select>
     <button class="btn arrow" id="mNext" aria-label="Mes següent">›</button>
     ${isDesk() ? `<div class="frow inline">${fieldsHTML}</div>${nF ? '<button class="btn ghost sm" id="fClear">Treure els filtres</button>' : ''}` : `<button class="btn ${F.open || nF ? 'on' : ''}" id="fBtn" aria-expanded="${!!F.open}" aria-controls="fPanel">
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M4.5 8h7M7 12h2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Filtres${nF ? ' · ' + nF : ''}</button>`}
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M4.5 8h7M7 12h2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="flbl">Filtres</span>${nF ? ' · ' + nF : ''}</button>`}
   </div>
   ${isDesk() ? '' : `<div class="card filters ${F.open ? '' : 'hidden'}" id="fPanel">
     <div class="frow">${fieldsHTML}</div>
@@ -889,7 +889,7 @@ function viewMoves() {
   <div class="month-bar ${isDesk() ? 'desk' : ''}">
     <select id="mvM" aria-label="Mes"><option value="all">Tot l'any ${y}</option>${MONTHS.map((n, i) => `<option value="${i}" ${String(i) === String(F.m) ? 'selected' : ''}>${cap(n)}</option>`).join('')}</select>
     ${isDesk() ? `<div class="frow inline">${mvFieldsHTML}</div>${nF ? '<button class="btn ghost sm" id="mvClear">Treure els filtres</button>' : ''}` : `<button class="btn ${F.showF || nF ? 'on' : ''}" id="mvFBtn" aria-expanded="${!!F.showF}">
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M4.5 8h7M7 12h2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Filtres${nF ? ' · ' + nF : ''}</button>`}
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M4.5 8h7M7 12h2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="flbl">Filtres</span>${nF ? ' · ' + nF : ''}</button>`}
   </div>
   ${isDesk() ? '' : `<div class="card filters ${F.showF ? '' : 'hidden'}">
     <div class="frow">${mvFieldsHTML}</div>
@@ -1347,14 +1347,14 @@ function viewConfig() {
     </div>
     <div class="grid" style="gap:16px;align-content:start">
       <div class="card"><h3>Persones i usuaris <small>nom · usuari per entrar</small></h3>${S.members.map(m => `
-        <div class="cfg-row" style="grid-template-columns:48px minmax(0,1fr) minmax(0,1fr) auto" data-mem="${m.id}">
+        <div class="cfg-row mem" data-mem="${m.id}">
           <input type="color" value="${m.color || '#60a5fa'}" data-f="color" aria-label="Color de ${esc(m.name)}">
-          <input value="${esc(m.name)}" data-f="name" aria-label="Nom" title="Nom que surt a la web">
-          <input value="${esc(m.username || '')}" data-f="username" aria-label="Usuari per entrar" autocapitalize="none">
+          <label class="ml">Nom<input value="${esc(m.name)}" data-f="name" aria-label="Nom" title="Nom que surt a la web"></label>
+          <label class="ml">Usuari<input value="${esc(m.username || '')}" data-f="username" aria-label="Usuari per entrar" autocapitalize="none"></label>
           <button class="btn sm" data-pw="${m.id}">Contrasenya</button></div>`).join('')}
         <p class="muted" style="font-size:13px;margin:12px 0 0">L'usuari per entrar no pot tenir espais. Majúscules i minúscules compten igual.</p></div>
       <div class="card"><h3>Saldo inicial</h3>
-        <div class="oneline"><label>Saldo (€)<input id="opBal" inputmode="decimal" value="${String(S.settings.opening_balance).replace('.', ',')}"></label><label>Data<input type="date" id="opDate" value="${S.settings.opening_date}"></label><button class="btn" id="saveOp">Desar</button></div>
+        <div class="oneline opbal"><label>Saldo (€)<input id="opBal" inputmode="decimal" value="${String(S.settings.opening_balance).replace('.', ',')}"></label><label>Data<input type="date" id="opDate" value="${S.settings.opening_date}"></label><button class="btn" id="saveOp">Desar</button></div>
         <p class="muted" style="font-size:13px;margin:8px 0 0">Saldo abans del primer moviment.</p></div>
       ${installEvt ? '<div class="card"><h3>App al mòbil</h3><button class="btn primary" id="installX">Instal·lar l\'app</button></div>' : ''}
       <div class="card"><h3>Còpia de seguretat</h3><button class="btn" id="exportX">Descarregar Excel</button></div>
