@@ -684,3 +684,22 @@ nav a { flex: none; }
 .mv-body { display: flex; flex-direction: column; min-width: 0; }
 @media (max-width: 899px) { .mv-s { white-space: normal; overflow-wrap: anywhere; } }
 @media (max-width: 389px) { .month-bar .arrow { width: 40px; } .month-bar select { padding-left: 10px; } }
+
+/* ===== verd per ingressos, vermell per despeses ===== */
+:root { --inc-btn: #16a34a; --inc-btn-h: #15803d; --exp-btn: #dc2626; --exp-btn-h: #b91c1c; }
+.btn.primary.exp { background: var(--exp-btn); border-color: var(--exp-btn); }
+.btn.primary.exp:hover { background: var(--exp-btn-h); border-color: var(--exp-btn-h); }
+.btn.primary.inc { background: var(--inc-btn); border-color: var(--inc-btn); }
+.btn.primary.inc:hover { background: var(--inc-btn-h); border-color: var(--inc-btn-h); }
+@media (hover: none) { .btn.primary.exp:hover { background: var(--exp-btn); } .btn.primary.inc:hover { background: var(--inc-btn); } }
+#txKind button[data-k=expense].on { background: var(--exp-btn); color: #fff; }
+#txKind button[data-k=income].on { background: var(--inc-btn); color: #fff; }
+#txForm[data-kind=expense] button[type=submit] { background: var(--exp-btn); border-color: var(--exp-btn); }
+#txForm[data-kind=income] button[type=submit] { background: var(--inc-btn); border-color: var(--inc-btn); }
+/* pop-up: el gràfic mai s'aixafa; si no hi cap tot, es pot lliscar */
+@media (max-width: 899px) {
+  dialog.pop.fit .pop-body { overflow-y: auto; }
+  dialog.pop.fit .pc-a > .cols.fill { flex: 1 0 150px; min-height: 150px; }
+  dialog.pop.fit .pc-a > *, dialog.pop.fit .pc-b > * { flex: none; }
+  dialog.pop.fit .compact .clist { gap: 6px; }
+}

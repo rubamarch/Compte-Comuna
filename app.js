@@ -296,7 +296,7 @@ function route() {
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.r === r));
   const add = $('#addBtn');
   add.textContent = isDesk() ? (r === 'despeses' ? '+ Afegir despesa' : r === 'ingressos' ? '+ Afegir ingrés' : '+ Nou moviment') : (r === 'despeses' ? '+ Despesa' : r === 'ingressos' ? '+ Ingrés' : '+ Moviment');
-  add.classList.toggle('exp', r === 'despeses');
+  add.classList.toggle('exp', r === 'despeses'); add.classList.toggle('inc', r === 'ingressos');
   document.documentElement.style.setProperty('--head-h', $('#top').offsetHeight + 'px');
   const on = $('#nav a.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   destroyCharts();
@@ -569,8 +569,8 @@ function popKInc(D) {
     const other = tot - sum(per, p => p.v);
     if (other > 0.005) per.push({ name: 'Altres', color: '#94a3b8', v: other });
     const worstI = D.active.filter(r => r.a).sort((a, b) => a.a - b.a)[0];
-    return `${chips2x2(chipHTML('Total', fmt0(tot), '', 'blue'), chipHTML('Al mes', fmt0(tot / nm)),
-      best ? chipHTML('Millor mes', cap(best.n), fmt0(best.a), 'green') : '', worstI ? chipHTML('Pitjor mes', cap(worstI.n), fmt0(worstI.a), 'orange') : '')}
+    return `${chips2x2(chipHTML('Total', fmt0(tot), '', 'blue'), chipHTML('Mitjana mensual', fmt0(tot / nm), '', 'blue'),
+      best ? chipHTML('Millor mes', cap(best.n), fmt0(best.a), 'green') : '', worstI ? chipHTML('Pitjor mes', cap(worstI.n), fmt0(worstI.a), 'red') : '')}
       <div class="pcols"><div class="pc-a"><h4 class="tight">Per mes</h4>${colsHTML(monthItems(D, i => ({ parts: [{ v: mi[i], color: css('--income') }] })), { fill: true })}</div>
       <div class="pc-b"><h4 class="tight">Qui ho aporta</h4><div class="compact">${catListHTML2(per.slice(0, 3), tot)}</div></div></div>`;
   } });
@@ -582,11 +582,11 @@ function popKExp(D) {
     const most = D.active.filter(r => r.b).sort((a, b) => b.b - a.b)[0];
     const fx = Array(12).fill(0); expL.filter(t => t.is_fixed).forEach(t => fx[Number(t.date.slice(5, 7)) - 1] += t.amount);
     const least = D.active.filter(r => r.b).sort((a, b) => a.b - b.b)[0];
-    return `${chips2x2(chipHTML('Total', fmt0(tot), '', 'orange'), chipHTML('Al mes', fmt0(tot / nm)),
+    return `${chips2x2(chipHTML('Total', fmt0(tot), '', 'blue'), chipHTML('Mitjana mensual', fmt0(tot / nm), '', 'blue'),
       least ? chipHTML('Millor mes', cap(least.n), fmt0(least.b), 'green') : '', most ? chipHTML('Pitjor mes', cap(most.n), fmt0(most.b), 'red') : '')}
       <div class="pcols"><div class="pc-a"><div class="h4row"><h4 class="tight">Per mes</h4>${legendHTML([['Fixes', css('--expense')], ['Variables', css('--variable')]])}</div>
       ${colsHTML(monthItems(D, i => ({ parts: [{ v: fx[i], color: css('--expense') }, { v: me[i] - fx[i], color: css('--variable') }] })), { fill: true })}</div>
-      <div class="pc-b"><h4 class="tight">On més gasteu</h4><div class="compact">${catListHTML2(byCategory(expL, 50).filter(r => r.id !== 'altres').slice(0, isDesk() ? 6 : 3), tot)}</div></div></div>`;
+      <div class="pc-b"><h4 class="tight">On més gasteu</h4><div class="compact">${catListHTML2(byCategory(expL, 50).filter(r => r.id !== 'altres').slice(0, 6), tot)}</div></div></div>`;
   } });
 }
 function popKSav(D) {
@@ -595,8 +595,8 @@ function popKSav(D) {
     if (!active.length) return '<div class="empty">Encara no hi ha moviments aquest any.</div>';
     const sorted = [...active].sort((a, b) => b.s - a.s), best = sorted[0], worst = sorted[sorted.length - 1];
     const neg = active.filter(r => r.s < 0).length;
-    return `${chips2x2(chipHTML('Total', fmt0(sav), '', sav < 0 ? 'red' : 'green'), chipHTML('Al mes', fmt0(sav / nm)),
-      chipHTML('Millor mes', cap(best.n), fmt0(best.s), 'green'), chipHTML('Pitjor mes', cap(worst.n), fmt0(worst.s), worst.s < 0 ? 'red' : 'orange'))}
+    return `${chips2x2(chipHTML('Total', fmt0(sav), '', 'blue'), chipHTML('Mitjana mensual', fmt0(sav / nm), '', 'blue'),
+      chipHTML('Millor mes', cap(best.n), fmt0(best.s), 'green'), chipHTML('Pitjor mes', cap(worst.n), fmt0(worst.s), 'red'))}
       <h4 class="tight">Per mes</h4>${colsHTML(monthItems(D, i => ({ v: D.mi[i] - D.me[i] })), { signed: true, fill: true })}
       <h4 class="tight">Mesos</h4><div class="ichips">${chipHTML('Amb estalvi', String(active.length - neg), '', 'green')}${chipHTML('Gastant més', String(neg), '', neg ? 'red' : '')}</div>`;
   } });
@@ -631,6 +631,18 @@ function popAport(D) {
 }
 
 /* ---------- DESPESES / INGRESSOS ---------- */
+function catCardHTML(list, isExp) {
+  const r = byCategory(list, 50), t = sum(r, x => x.v);
+  return `<div class="card"><h3>${isExp ? 'Despeses per categoria' : 'Per categoria'}</h3>${r.length ? catListHTML2(r, t) : '<div class="empty">Sense moviments en aquest període.</div>'}</div>`;
+}
+// despeses repartides entre cada persona i les comunes (sense persona)
+function personCardHTML(list) {
+  const tot = sum(list, t => t.amount);
+  const rows = S.members.map(m => ({ name: m.name, color: m.color, v: sum(list.filter(t => t.member_id === m.id), t => t.amount) }));
+  rows.push({ name: 'Comunes', color: '#94a3b8', v: sum(list.filter(t => !memById(t.member_id)), t => t.amount) });
+  return `<div class="card"><h3>Despeses per persona</h3><div class="budget">${rows.map(c => `<div class="brow"><div class="bl"><span class="pill"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</span><span class="num">${fmt(c.v)}${tot ? ` <span class="muted">· ${pct(c.v / tot)}</span>` : ''}</span></div>
+    <div class="bar"><span style="width:${tot > 0 ? Math.max(0, c.v) / tot * 100 : 0}%;background:${c.color}"></span></div></div>`).join('')}</div></div>`;
+}
 function viewList(kind) {
   const key = kind === 'expense' ? 'despeses' : 'ingressos';
   const F = S.f[key];
@@ -671,18 +683,16 @@ function viewList(kind) {
     ${kpi('Total · ' + periodLbl, `<span style="color:var(${isExp ? '--expense-ink' : '--income-ink'})">${fmt(total)}</span>`, list.length + ' moviments')}
     ${F.m === 'all' ? kpi('Mitjana mensual', fmt(total / nm), `sobre ${nm} ${nm === 1 ? 'mes' : 'mesos'}`) : (() => {
       const pm = Number(F.m) === 0 ? monthTx(y - 1, 11) : monthTx(y, Number(F.m) - 1), pv = sum(pm.filter(t => t.kind === kind), t => t.amount), d = total - pv;
-      return kpi('Vs ' + MONTHS[Number(F.m) === 0 ? 11 : Number(F.m) - 1], pm.length ? `${d > 0 ? '▲' : d < 0 ? '▼' : ''} ${fmt(Math.abs(d))}` : '—', pm.length ? 'el mes anterior: ' + fmt0(pv) : 'sense dades del mes anterior');
+      return kpi('Vs ' + MONTHS[Number(F.m) === 0 ? 11 : Number(F.m) - 1], pm.length ? `${d > 0 ? '+' : d < 0 ? '−' : ''}${fmt(Math.abs(d))}` : '—', pm.length ? 'el mes anterior: ' + fmt0(pv) : 'sense dades del mes anterior');
     })()}
     ${isExp
       ? kpi('Fixes', fmt(fixed), total ? pct(fixed / total) + ' del total' : '') + kpi('Variables', fmt(total - fixed), total ? pct((total - fixed) / total) + ' del total' : '')
       : memberKPIs.slice(0, 2).map(([m, v]) => kpi(esc(m.name), fmt(v), total ? pct(v / total) + ' del total' : '')).join('')}
   </div>
-  ${F.m !== 'all' ? `<div class="grid cols2e">${isExp ? budgetCardHTML(y, Number(F.m)) + `<div class="card"><h3>Moviments fixos del mes</h3>${(() => { const fx = yearTx(y).filter(t => t.kind === 'expense' && t.is_fixed && Number(t.date.slice(5, 7)) - 1 === Number(F.m)); return fx.length ? moveListHTML(fx) : '<div class="empty">Cap despesa fixa aquest mes.</div>'; })()}</div>`
-    : balanceCardHTML(y, Number(F.m)) + contribCardHTML(y, Number(F.m))}</div>` : ''}
-  <div class="grid cols2e">
-    <div class="card"><h3>Per categoria</h3>${(() => { const r = byCategory(list, 50); const t = sum(r, x => x.v); return r.length ? catListHTML2(r, t) : '<div class="empty">Sense moviments en aquest període.</div>'; })()}</div>
-    <div class="card"><h3>${isExp ? 'Fixes i variables per mes' : 'Aportacions per mes'}</h3><div id="monBox"></div></div>
-  </div>
+  ${isExp ? `<div class="grid cols2e">${F.m !== 'all' ? budgetCardHTML(y, Number(F.m)) : ''}${catCardHTML(list, isExp)}${F.m === 'all' ? personCardHTML(list) : ''}</div>
+  <div class="grid cols2e"><div class="card"><h3>Fixes i variables per mes</h3><div id="monBox"></div></div>${F.m !== 'all' ? personCardHTML(list) : ''}</div>`
+  : `${F.m !== 'all' ? `<div class="grid cols2e">${balanceCardHTML(y, Number(F.m)) + contribCardHTML(y, Number(F.m))}</div>` : ''}
+  <div class="grid cols2e">${catCardHTML(list, isExp)}<div class="card"><h3>Aportacions per mes</h3><div id="monBox"></div></div></div>`}
   <div class="card"><h3>Moviments</h3>${moveListHTML(list)}</div>`;
 
   // per mes (de tot l'any, amb els filtres de categoria i persona)
@@ -956,7 +966,7 @@ function viewMoves() {
 let editing = null, dKind = 'expense';
 function setKind(k) {
   dKind = k;
-  $$('#txKind button').forEach(b => b.classList.toggle('on', b.dataset.k === k));
+  $$('#txKind button').forEach(b => b.classList.toggle('on', b.dataset.k === k)); $('#txForm').dataset.kind = k;
   const cur = $('#txCat').value;
   $('#txCat').innerHTML = catsOf(k).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('') + '<option value="">Sense categoria</option>';
   if ([...$('#txCat').options].some(o => o.value === cur)) $('#txCat').value = cur;
