@@ -663,7 +663,7 @@ function viewList(kind) {
   const periodLbl = F.m === 'all' ? y : MONTHS[F.m] + ' ' + y;
   const memberKPIs = S.members.map(m => [m, sum(list.filter(t => t.member_id === m.id), t => t.amount)]);
   const fieldsHTML = `      <label>Categoria<select id="fC"><option value="all">Totes</option>${catsOf(kind).map(c => `<option value="${c.id}" ${String(c.id) === F.c ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="none" ${F.c === 'none' ? 'selected' : ''}>Sense categoria</option></select></label>
-      <label>Persona<select id="fP"><option value="all">Totes</option>${S.members.map(m => `<option value="${m.id}" ${String(m.id) === F.p ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}<option value="none" ${F.p === 'none' ? 'selected' : ''}>Sense persona</option></select></label>
+      <label>Persona<select id="fP"><option value="all">Totes</option>${S.members.map(m => `<option value="${m.id}" ${String(m.id) === F.p ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}<option value="none" ${F.p === 'none' ? 'selected' : ''}>Comunes</option></select></label>
       <label>Descripció<input type="search" id="fQ" placeholder="p. ex. Mercadona" value="${esc(F.q)}"></label>
 `;
 
@@ -797,7 +797,7 @@ function popBudget(y, m) {
     const tb = sum(withB, r => r.b), ts = sum(withB, r => r.spent), over = withB.filter(r => r.spent > r.b);
     const row = r => {
       const p = r.b ? r.spent / r.b : 0, isOver = r.b && r.spent > r.b;
-      return `<details class="bd-row" ${r.n ? '' : 'data-empty'}><summary><div class="bd-top"><span class="pill" style="font-weight:600"><span class="dot" style="background:${r.c.color}"></span>${esc(r.c.name)}</span>
+      return `<details name="bdacc" class="bd-row" ${r.n ? '' : 'data-empty'}><summary><div class="bd-top"><span class="pill" style="font-weight:600"><span class="dot" style="background:${r.c.color}"></span>${esc(r.c.name)}</span>
         <span class="num ${isOver ? 'over' : ''}">${isOver ? '⚠ ' : ''}${fmt0(r.spent)}${r.b ? ` <span class="muted">/ ${fmt0(r.b)}</span>` : ''}</span></div>
         ${r.b ? `<div class="bar"><span style="width:${Math.min(p, 1) * 100}%;background:${isOver ? 'var(--bad)' : r.c.color}"></span></div>` : ''}
         <div class="bd-sub"><span class="bd-n">${r.n} ${r.n === 1 ? 'moviment' : 'moviments'}</span>${r.b ? `<span class="${isOver ? 'over' : ''}">${pct(p)} · ${isOver ? 'passat ' + fmt0(r.spent - r.b) : 'queden ' + fmt0(r.b - r.spent)}</span>` : ''}</div></summary>
@@ -806,7 +806,7 @@ function popBudget(y, m) {
     return `${chips2x2(chipHTML('Pressupost', fmt0(tb), 'al mes', 'blue'), chipHTML('Gastat', fmt0(ts), tb ? pct(ts / tb) : '', 'orange'),
         chipHTML(ts > tb ? 'Passat' : 'Queda', fmt0(Math.abs(tb - ts)), '', ts > tb ? 'red' : 'green'), chipHTML('Categories passades', String(over.length), `de ${withB.length}`, over.length ? 'red' : 'green'))}
       ${withB.length ? `<h4 class="tight">Amb pressupost</h4><div class="clist">${withB.map(row).join('')}</div>` : '<p class="muted">Encara no hi ha pressupostos. Els pots posar a Configuració.</p>'}
-      ${noB.length || none ? `<h4 class="tight">Sense pressupost</h4><div class="clist">${noB.map(row).join('')}${none ? `<details class="bd-row"><summary><div class="bd-top"><span class="pill pend-tag">Sense categoria</span><span class="num">${fmt0(none)}</span></div>
+      ${noB.length || none ? `<h4 class="tight">Sense pressupost</h4><div class="clist">${noB.map(row).join('')}${none ? `<details name="bdacc" class="bd-row"><summary><div class="bd-top"><span class="pill pend-tag">Sense categoria</span><span class="num">${fmt0(none)}</span></div>
         <div class="bd-sub"><span class="bd-n">${noneL.length} ${noneL.length === 1 ? 'moviment' : 'moviments'}</span></div></summary><div class="bd-moves">${moveListHTML(noneL)}</div></details>` : ''}</div>` : ''}`;
   }, after: root => {
     $$('[data-tx]', root).forEach(el => {
@@ -818,7 +818,7 @@ function popBudget(y, m) {
 function popMonthMoves(y, m) {
   openPop({ title: 'Moviments de ' + MONTHS[m], sub: String(y), render: () => {
     const mt = monthTx(y, m), inc = mt.filter(t => t.kind === 'income'), exp = mt.filter(t => t.kind === 'expense');
-    return `<div class="ichips">${chipHTML('Ingressos', fmt(sum(inc, t => t.amount)), inc.length + ' moviments', 'blue')}${chipHTML('Despeses', fmt(sum(exp, t => t.amount)), exp.length + ' moviments', 'orange')}</div>`
+    return `<div class="ichips">${chipHTML('Ingressos', fmt(sum(inc, t => t.amount)), inc.length + ' moviments', 'green')}${chipHTML('Despeses', fmt(sum(exp, t => t.amount)), exp.length + ' moviments', 'red')}</div>`
       + moveListHTML(mt);
   }, after: root => {
     $$('[data-tx]', root).forEach(el => {
@@ -873,10 +873,10 @@ function viewMoves() {
   const inc = sum(list.filter(t => t.kind === 'income'), t => t.amount), exp = sum(list.filter(t => t.kind === 'expense'), t => t.amount);
   const shown = list.slice(0, F.n);
   const catOpts = (kind, sel) => catsOf(kind).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + `<option value="" ${catById(sel) ? '' : 'selected'}>Sense categoria</option>`;
-  const memOpts = sel => '<option value="">Ningú</option>' + S.members.map(m => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
+  const memOpts = sel => '<option value="">Comunes</option>' + S.members.map(m => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
   let lastDate = '';
   const mvFieldsHTML = `      <label>Tipus<select id="mvK"><option value="all">Tots</option><option value="expense" ${F.k === 'expense' ? 'selected' : ''}>Despeses</option><option value="income" ${F.k === 'income' ? 'selected' : ''}>Ingressos</option></select></label>
-      <label>Persona<select id="mvP"><option value="all">Totes</option>${S.members.map(m => `<option value="${m.id}" ${String(m.id) === F.p ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}<option value="none" ${F.p === 'none' ? 'selected' : ''}>Ningú</option></select></label>
+      <label>Persona<select id="mvP"><option value="all">Totes</option>${S.members.map(m => `<option value="${m.id}" ${String(m.id) === F.p ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}<option value="none" ${F.p === 'none' ? 'selected' : ''}>Comunes</option></select></label>
       <label>Descripció<input type="search" id="mvQ" placeholder="p. ex. Mercadona" value="${esc(F.q)}"></label>
 `;
   const quickOf = t => {
@@ -906,7 +906,7 @@ function viewMoves() {
     ${nF ? '<div><button class="btn ghost sm" id="mvClear">Treure els filtres</button></div>' : ''}
   </div>`}
   ${nPend || F.pend ? `<button class="pend-bar ${F.pend ? 'on' : ''}" id="mvPend">${F.pend ? 'Veure tots els moviments' : `<b>${nPend}</b> ${nPend === 1 ? 'moviment' : 'moviments'} sense categoria · Posar-los`}</button>` : ''}
-  <div class="ichips three" style="margin-bottom:12px">${chipHTML('Moviments', String(list.length))}${chipHTML('Ingressos', fmt0(inc), '', 'blue')}${chipHTML('Despeses', fmt0(exp), '', 'orange')}</div>
+  <div class="ichips three" style="margin-bottom:12px">${chipHTML('Moviments', String(list.length))}${chipHTML('Ingressos', fmt0(inc), '', 'green')}${chipHTML('Despeses', fmt0(exp), '', 'red')}</div>
   <div class="card mv-card">
     ${shown.length && isDesk() ? deskTable() : shown.length ? shown.map((t, i) => {
       const head = t.date !== lastDate ? `<div class="mv-date">${fmtDate(t.date)}</div>` : ''; lastDate = t.date;
@@ -970,14 +970,14 @@ function setKind(k) {
   const cur = $('#txCat').value;
   $('#txCat').innerHTML = catsOf(k).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('') + '<option value="">Sense categoria</option>';
   if ([...$('#txCat').options].some(o => o.value === cur)) $('#txCat').value = cur;
-  $('#txMemberLbl').textContent = k === 'income' ? 'Qui ho aporta' : 'Qui ho ha pagat (opcional)';
+  $('#txMemberLbl').textContent = k === 'income' ? 'Qui ho aporta' : 'Qui ho ha pagat';
 }
 function openTx(t, kind) {
   t = rawOf(t);
   editing = t || null;
   $('#txTitle').textContent = t ? 'Editar moviment' : 'Nou moviment';
   setKind(t ? t.kind : (kind || (current() === 'ingressos' ? 'income' : 'expense')));
-  $('#txMember').innerHTML = '<option value="">—</option>' + S.members.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
+  $('#txMember').innerHTML = '<option value="">Comunes (dels dos)</option>' + S.members.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
   $('#txDate').value = t ? t.date : todayISO();
   $('#txAmount').value = t ? String(t.amount).replace('.', ',') : '';
   $('#txDesc').value = t?.description || '';
@@ -1440,3 +1440,10 @@ async function installApp() {
 sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') showLogin(); });
 boot();
 })();
+
+// Pressupost per categoria: només una categoria oberta alhora
+document.addEventListener('toggle', e => {
+  const d = e.target;
+  if (!(d instanceof HTMLDetailsElement) || !d.open || !d.classList.contains('bd-row')) return;
+  d.closest('.pop-body')?.querySelectorAll('details.bd-row[open]').forEach(o => { if (o !== d) o.open = false; });
+}, true);
