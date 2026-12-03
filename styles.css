@@ -628,6 +628,13 @@ nav a { flex: none; }
   .top-right .btn { padding: 0 8px; font-size: 13px; }
   .top-right select { padding-left: 8px; padding-right: 24px; background-position: right 6px center; }
 }
-@media (max-width: 899px) { #yearSel { flex: none; width: 84px; min-width: 0; } }
-@media (max-width: 389px) { #yearSel { width: 74px; } }
-@media (max-width: 359px) { .top-right .btn { padding: 0 6px; font-size: 12px; } #yearSel { width: 70px; } }
+@media (max-width: 899px) { #yearSel { flex: none; width: 88px; min-width: 0; } }
+.ico-out { display: none; }
+@media (max-width: 389px) {
+  #yearSel { width: 80px; padding-left: 10px; padding-right: 22px; }
+  #logoutBtn { padding: 0; width: 40px; justify-content: center; }
+  #logoutBtn .ico-out { display: block; } #logoutBtn .lbl-out { display: none; }
+}
+@media (max-width: 359px) { #addBtn { font-size: 12px; padding: 0 7px; } }
+#yearSel { -webkit-appearance: none; appearance: none; padding: 0 28px 0 12px; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%2364748b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center; }
+@media (max-width: 389px) { #yearSel { width: 76px; padding: 0 24px 0 10px; background-position: right 8px center; } }
