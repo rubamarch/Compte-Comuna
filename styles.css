@@ -638,3 +638,13 @@ nav a { flex: none; }
 @media (max-width: 359px) { #addBtn { font-size: 12px; padding: 0 7px; } }
 #yearSel { -webkit-appearance: none; appearance: none; padding: 0 28px 0 12px; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%2364748b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center; }
 @media (max-width: 389px) { #yearSel { width: 76px; padding: 0 24px 0 10px; background-position: right 8px center; } }
+/* capçalera mòbil robusta (també amb la lletra del sistema gran) */
+@media (max-width: 899px) {
+  .brand { flex: none; }
+  .top-right { min-width: 0; flex: 0 1 auto; }
+  #addBtn { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+  #logoutBtn { padding: 0; width: 40px; flex: none; justify-content: center; }
+  #logoutBtn .ico-out { display: block; } #logoutBtn .lbl-out { display: none; }
+}
+@media (max-width: 899px) { #addBtn { width: 8.4em; justify-content: center; } }
+@media (max-width: 899px) { #yearSel { width: auto; flex: none; padding: 0 26px 0 10px; background-position: right 8px center; } #addBtn { flex: 0 1 auto; width: 8.4em; } }

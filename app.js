@@ -295,7 +295,7 @@ function route() {
   const r = routes[current()] ? current() : 'resum';
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.r === r));
   const add = $('#addBtn');
-  add.textContent = r === 'despeses' ? '+ Afegir despesa' : r === 'ingressos' ? '+ Afegir ingrés' : '+ Nou moviment';
+  add.textContent = isDesk() ? (r === 'despeses' ? '+ Afegir despesa' : r === 'ingressos' ? '+ Afegir ingrés' : '+ Nou moviment') : (r === 'despeses' ? '+ Despesa' : r === 'ingressos' ? '+ Ingrés' : '+ Moviment');
   add.classList.toggle('exp', r === 'despeses');
   document.documentElement.style.setProperty('--head-h', $('#top').offsetHeight + 'px');
   const on = $('#nav a.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
