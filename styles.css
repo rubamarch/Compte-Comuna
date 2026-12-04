@@ -796,3 +796,82 @@ dialog form.gedit { padding: 0; gap: 12px; }
   .gresum .gres-top > div { text-align: left !important; }
   .gresum .gres-alert { grid-column: 2; }
 }
+
+/* ===== Previsió de final de mes ===== */
+.fc-grid { display: grid; gap: 12px; margin-bottom: 12px; }
+.fc-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.fc-hero { background: var(--hero); color: #fff; border: 0; }
+.fc-hero.over { background: #b91c1c; }
+.fc-hero .lbl { color: var(--hero-ink); font-size: 13px; font-weight: 600; }
+.fc-hero .big { font-size: 26px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; margin: 4px 0 6px; }
+.fc-hero .sub { color: var(--hero-ink); }
+.fc-hero.over .lbl, .fc-hero.over .sub { color: #fee2e2; }
+.fc-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.fc-note { margin-top: 10px; border-radius: 14px; padding: 10px 12px; font-size: 13px; background: var(--surface-2); }
+.fc-note.ok { background: #ecfdf3; } .fc-note.ok b { color: var(--good); }
+.fc-note.bad { background: #fef2f2; } .fc-note.bad b { color: var(--bad); }
+.fc-warn { background: #fffbeb; border: 1px solid #fde68a; border-radius: 16px; padding: 12px 14px; font-size: 13px; } .fc-warn b { color: #b45309; }
+.fc-row .bar { margin: 6px 0 4px; }
+/* ===== Calendari de despeses ===== */
+.calcard { margin-bottom: 12px; }
+.cal-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 14px; }
+.cal-tag { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 99px; background: var(--surface-2); color: #334155; }
+.cal-body { display: grid; gap: 16px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; align-content: start; }
+.cal-wh { text-align: center; font-size: 11px; font-weight: 700; color: var(--text-2); padding-bottom: 2px; }
+.cal-c { appearance: none; -webkit-appearance: none; border: 1px solid var(--grid); background: var(--surface); border-radius: 10px; height: 48px; padding: 4px 4px 3px 5px; margin: 0;
+  display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; font: inherit; color: var(--text); cursor: pointer; min-width: 0; text-align: left; overflow: hidden; }
+.cal-c .n { font-size: 11px; font-weight: 700; line-height: 1; }
+.cal-c .v { font-size: 10px; font-weight: 700; line-height: 1; white-space: nowrap; max-width: 100%; overflow: hidden; letter-spacing: -.03em; }
+.cal-c.today { border: 2px solid var(--primary); }
+.cal-c.sel { outline: 2.5px solid var(--text); outline-offset: -1px; }
+.cal-c.fut { opacity: .45; cursor: default; }
+.cal-dh { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; font-size: 15px; }
+.cal-none { padding: 12px 0; }
+.cal-wd { margin-top: 18px; }
+.wd-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) 56px; align-items: center; gap: 8px; font-size: 13px; margin: 6px 0; }
+.wd-row b { text-align: right; font-variant-numeric: tabular-nums; }
+/* ===== Viatges ===== */
+.tchips { margin-bottom: 12px; }
+.tcard .trow, .torph .li { display: flex; align-items: center; gap: 12px; }
+.tcard .trow { justify-content: space-between; }
+.tcard .b { flex: 1; min-width: 0; }
+.temo { font-size: 26px; line-height: 1; width: 48px; height: 48px; border-radius: 14px; background: var(--surface-2); display: grid; place-items: center; flex: none; }
+.tname { font-weight: 700; font-size: 16px; overflow-wrap: anywhere; }
+.tv { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tcard .bar { margin: 14px 0 6px; }
+.tcard .tfoot { margin-top: 10px; }
+.torph { margin-bottom: 12px; border-color: #fde68a; background: #fffdf5; }
+.torph .tp { margin: -8px 0 4px; }
+.torph .li { flex-wrap: wrap; row-gap: 8px; } .torph .li .amt { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.torph .tsel { flex: 1 0 100%; }
+.tcols { display: grid; gap: 0 24px; }
+.tpick-h { display: flex; flex-direction: column; gap: 10px; margin-bottom: 4px; }
+.tplist { min-height: 120px; }
+label.tp-row { flex-direction: row; align-items: center; gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--grid); cursor: pointer; color: var(--text); font-size: 14px; font-weight: 500; }
+.tp-row input { width: 20px; height: 20px; flex: none; margin: 0; }
+.tp-row .b { flex: 1; min-width: 0; } .tp-row .t { font-weight: 600; overflow-wrap: anywhere; } .tp-row .s { font-size: 12px; color: var(--text-2); font-weight: 500; }
+.tp-row .amt { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tp-foot { position: sticky; bottom: -1px; background: var(--surface); padding-top: 12px; margin-top: 8px; flex-wrap: wrap; }
+@media (min-width: 900px) {
+  .fc-grid { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
+  .fc-col { gap: 16px; }
+  .fc-hero { border-radius: 24px; padding: 24px; } .fc-hero .big { font-size: 36px; }
+  .calcard { margin-bottom: 16px; }
+  .cal-body { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 28px; }
+  .cal-grid { gap: 6px; }
+  .cal-c { height: 76px; padding: 7px 8px; border-radius: 12px; } .cal-c .n { font-size: 12px; } .cal-c .v { font-size: 14px; letter-spacing: 0; }
+  .tchips { grid-template-columns: repeat(3, minmax(0, 1fr)); } .tchips .ichip { padding: 16px 18px; } .tchips .ichip .v { font-size: 22px; }
+  .torph .li { flex-wrap: nowrap; } .torph .tsel { flex: 0 0 230px; }
+  .tcols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+
+/* capçalera amb 8 pestanyes: etiquetes curtes fins a 1200px */
+#addBtn .l-short { display: none; }
+@media (max-width: 1199px) { #addBtn .l-long { display: none; } #addBtn .l-short { display: inline; } }
+@media (min-width: 900px) and (max-width: 1199px) {
+  #addBtn { min-width: 0; width: 122px; padding-left: 10px; padding-right: 10px; }
+  #logoutBtn { padding-left: 10px; padding-right: 10px; } #logoutBtn .ico-out { display: block; } #logoutBtn .lbl-out { display: none; }
+  nav a { padding: 8px 8px; font-size: 13.5px; }
+}
+@media (min-width: 900px) and (max-width: 999px) { nav a { padding: 8px 5px; font-size: 12.5px; } .top { gap: 8px; } #yearSel { padding-left: 8px; } #addBtn { width: 106px; font-size: 13px; padding-left: 6px; padding-right: 6px; } #logoutBtn { padding-left: 7px; padding-right: 7px; } }

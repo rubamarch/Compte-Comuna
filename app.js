@@ -39,7 +39,7 @@ function parseNum(v) {
 /* ---------- state ---------- */
 const S = {
   user: null, me: null,
-  members: [], cats: [], rules: [], settings: { opening_balance: 0, opening_date: '2026-01-01' }, tx: [], goals: [], gmoves: [],
+  members: [], cats: [], rules: [], settings: { opening_balance: 0, opening_date: '2026-01-01' }, tx: [], goals: [], gmoves: [], trips: [],
   year: new Date().getFullYear(), month: new Date().getMonth(),
   f: { despeses: { m: null, c: 'all', p: 'all', q: '' }, ingressos: { m: null, c: 'all', p: 'all', q: '' } },
 };
@@ -107,6 +107,7 @@ async function loadAll() {
     if (data.length < 1000) break;
   }
   await reloadGoals().then(runAutoGoals).catch(e => { console.warn('objectius', e); });
+  await reloadTrips().catch(e => { console.warn('viatges', e); S.trips = []; });
   S.me = S.members.find(x => x.user_id === S.user?.id) || null;
   fillYears();
 }
@@ -281,14 +282,14 @@ function moveListHTML(list, limit = 0) {
   const rows = limit ? list.slice(0, limit) : list;
   return `<div class="mlist">${rows.map(t => {
     const inc = t.kind === 'income', who = memById(t.member_id)?.name;
-    return `<div class="mitem" data-tx="${t.id}" role="button" tabindex="0"><div class="body"><div class="t">${esc(t.description) || esc(catName(t.category_id))} ${t.is_fixed ? '<span class="tag">fix</span>' : ''}${t.ret ? '<span class="tag">retorn</span>' : ''}</div>
+    return `<div class="mitem" data-tx="${t.id}" role="button" tabindex="0"><div class="body"><div class="t">${esc(t.description) || esc(catName(t.category_id))} ${t.is_fixed ? '<span class="tag">fix</span>' : ''}${t.ret ? '<span class="tag">retorn</span>' : ''}${tripTag(t)}</div>
     <div class="s">${esc(catName(t.category_id))}${who ? ' · ' + esc(who) : ''} · ${fmtDate(t.date)}</div></div>
     <div class="amt" style="color:${amtPos(t) ? 'var(--good)' : 'var(--text)'}">${amtTxt(t)}</div></div>`;
   }).join('')}</div>${limit && list.length > limit ? `<p class="muted" style="margin:12px 0 0;font-size:13px">Mostrant ${limit} de ${list.length}</p>` : ''}`;
 }
 
 /* ---------- router ---------- */
-const routes = { resum: viewResum, despeses: () => viewList('expense'), ingressos: () => viewList('income'), moviments: viewMoves, objectius: viewGoals, importar: viewImport, config: viewConfig };
+const routes = { resum: viewResum, despeses: () => viewList('expense'), ingressos: () => viewList('income'), moviments: viewMoves, objectius: viewGoals, viatges: viewTrips, importar: viewImport, config: viewConfig };
 function current() { return (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'resum'; }
 function route() {
   if (!S.user) return;
@@ -296,7 +297,7 @@ function route() {
   const r = routes[current()] ? current() : 'resum';
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.r === r));
   const add = $('#addBtn');
-  add.textContent = isDesk() ? (r === 'despeses' ? '+ Afegir despesa' : r === 'ingressos' ? '+ Afegir ingrés' : r === 'objectius' ? '+ Nou objectiu' : '+ Nou moviment') : (r === 'despeses' ? '+ Despesa' : r === 'ingressos' ? '+ Ingrés' : r === 'objectius' ? '+ Objectiu' : '+ Moviment');
+  add.innerHTML = `<span class="l-long">${(r === 'despeses' ? '+ Afegir despesa' : r === 'ingressos' ? '+ Afegir ingrés' : r === 'objectius' ? '+ Nou objectiu' : r === 'viatges' ? '+ Nou viatge' : '+ Nou moviment')}</span><span class="l-short">${(r === 'despeses' ? '+ Despesa' : r === 'ingressos' ? '+ Ingrés' : r === 'objectius' ? '+ Objectiu' : r === 'viatges' ? '+ Viatge' : '+ Moviment')}</span>`;
   add.classList.toggle('exp', r === 'despeses'); add.classList.toggle('inc', r === 'ingressos');
   document.documentElement.style.setProperty('--head-h', $('#top').offsetHeight + 'px');
   const on = $('#nav a.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -924,6 +925,307 @@ function popRegularize(r) {
     okLbl: 'Regularitzar', note: `Regularització del pressupost de ${MONTHS[r.m]}`, kind: 'regul', sign: -1, freeLbl: 'Quedarà sense cobrir', key: r.key });
 }
 
+/* ---------- PREVISIÓ DE FINAL DE MES ---------- */
+const expBudgetCats = () => catsOf('expense').filter(c => !c.return_member_id);
+// Previsió del mes en curs: el que ja s'ha gastat + el ritme de les variables + les fixes del mes passat que encara no han arribat
+function forecastInfo(y, m) {
+  const now = new Date(), D = new Date(y, m + 1, 0).getDate(), d = Math.min(now.getDate(), D), left = D - d;
+  const exp = monthTx(y, m).filter(t => t.kind === 'expense');
+  const pm = m === 0 ? monthTx(y - 1, 11) : monthTx(y, m - 1), pexp = pm.filter(t => t.kind === 'expense');
+  // referència: la mitjana de variables dels 3 mesos anteriors que tenen dades
+  const base = [1, 2, 3].map(k => { const ym = y * 12 + m - k; return monthTx(Math.floor(ym / 12), ym % 12).filter(t => t.kind === 'expense'); }).filter(l => l.length);
+  const key = t => (catById(t.category_id) ? t.category_id : 'none');
+  const keys = new Set([...exp, ...pexp].map(key)); expBudgetCats().forEach(c => keys.add(c.id));
+  const cats = [...keys].map(k => {
+    const c = k === 'none' ? { id: 'none', name: 'Sense categoria', color: '#94a3b8', budget: 0 } : catById(k);
+    const cur = exp.filter(t => key(t) === k), prev = pexp.filter(t => key(t) === k);
+    const spent = sum(cur, t => t.amount), fixNow = sum(cur.filter(t => t.is_fixed), t => t.amount), varNow = spent - fixNow;
+    const fixPrev = sum(prev.filter(t => t.is_fixed), t => t.amount);
+    const baseVar = base.length ? sum(base, l => sum(l.filter(t => key(t) === k && !t.is_fixed), t => t.amount)) / base.length : null;
+    // al principi del mes mana el que soleu gastar; a mesura que avança, el ritme d'aquest mes. Els viatges no s'extrapolen.
+    const frac = d / D, paceAll = varNow / d * D;
+    const varProj = c.is_trip ? varNow : baseVar == null ? paceAll : Math.max(varNow, frac * paceAll + (1 - frac) * baseVar);
+    const pend = Math.max(0, fixPrev - fixNow);
+    return { c, spent, pend, proj: fixNow + varProj + pend, budget: Number(c.budget) || 0 };
+  }).filter(r => r.spent || r.proj > 0.5 || r.budget);
+  const budget = sum(expBudgetCats(), c => c.budget);
+  const spent = sum(exp, t => t.amount), pend = sum(cats, r => r.pend), proj = sum(cats, r => r.proj);
+  const cum = []; let acc = 0;
+  for (let i = 1; i <= d; i++) { acc += sum(exp.filter(t => Number(t.date.slice(8, 10)) === i), t => t.amount); cum.push(acc); }
+  return { y, m, D, d, left, budget, spent, pend, proj, remain: budget - spent - pend, daily: (budget - spent - pend) / (left + 1), cum, cats };
+}
+function forecastSVG(F) {
+  const desk = isDesk(), W = desk ? 640 : 340, H = desk ? 230 : 170, pt = 24, pb = 22, fs = desk ? 12 : 11;
+  const top = Math.max(F.budget, F.proj, F.spent, 1) * 1.08;
+  const X = day => day / F.D * W, Y = v => pt + (H - pt - pb) * (1 - v / top);
+  const real = [[0, 0], ...F.cum.map((v, i) => [i + 1, v])].map(([a, b]) => `${X(a).toFixed(1)},${Y(b).toFixed(1)}`).join(' ');
+  const xd = X(F.d), yd = Y(F.spent), ye = Y(F.proj), yb = Y(F.budget);
+  const todayLbl = xd > W * 0.62 ? `<text x="${(xd - 8).toFixed(1)}" y="${(yd - 10).toFixed(1)}" text-anchor="end" font-size="${fs}" font-weight="700" fill="${css('--text')}">avui ${fmt0(F.spent)}</text>`
+    : `<text x="${(xd + 6).toFixed(1)}" y="${(yd > H - pb - 24 ? yd - 10 : yd + 18).toFixed(1)}" font-size="${fs}" font-weight="700" fill="${css('--text')}">avui ${fmt0(F.spent)}</text>`;
+  return `<svg class="fc-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gastat fins avui ${fmt0(F.spent)}, previsió ${fmt0(F.proj)}${F.budget ? ', pressupost ' + fmt0(F.budget) : ''}">
+    ${[0.25, 0.5, 0.75].map(f => `<line x1="0" x2="${W}" y1="${Y(top * f).toFixed(1)}" y2="${Y(top * f).toFixed(1)}" stroke="${css('--grid')}"/>`).join('')}
+    ${F.budget ? `<line x1="0" x2="${W}" y1="${yb.toFixed(1)}" y2="${yb.toFixed(1)}" stroke="${css('--bad')}" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <text x="0" y="${(yb - 7).toFixed(1)}" font-size="${fs}" font-weight="700" fill="${css('--bad')}">Pressupost ${fmt0(F.budget)}</text>` : ''}
+    ${F.left ? `<line x1="${xd.toFixed(1)}" y1="${yd.toFixed(1)}" x2="${W}" y2="${ye.toFixed(1)}" stroke="#94a3b8" stroke-width="2.5" stroke-dasharray="6 5" stroke-linecap="round"/>
+      <text x="${W}" y="${(F.budget && yb > ye && yb - ye < 28 || ye > H - pb - 22 ? ye - 10 : ye + 20).toFixed(1)}" text-anchor="end" font-size="${fs}" font-weight="700" fill="${css('--text-2')}">previsió ${fmt0(F.proj)}</text>` : ''}
+    <polyline points="${real}" fill="none" stroke="${css('--primary')}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="${xd.toFixed(1)}" cy="${yd.toFixed(1)}" r="5" fill="${css('--primary')}" stroke="#fff" stroke-width="2"/>${todayLbl}
+    <text x="0" y="${H - 4}" font-size="${fs - 1}" fill="${css('--text-2')}">1 ${MSHORT[F.m]}</text><text x="${W}" y="${H - 4}" text-anchor="end" font-size="${fs - 1}" fill="${css('--text-2')}">${F.D} ${MSHORT[F.m]}</text></svg>`;
+}
+function forecastHTML(y, m) {
+  const F = forecastInfo(y, m), over = F.budget && F.remain < 0;
+  const days = F.left + 1;
+  const hero = `<div class="card fc-hero ${over ? 'over' : ''}"><div class="lbl">${cap(MONTHS[m])} · dia ${F.d} de ${F.D}</div>
+    <div class="big">${!F.budget ? `Porteu ${fmt0(F.spent)} gastats` : over ? `Us heu passat ${fmt0(-F.remain)}` : `Podeu gastar ${fmt0(F.daily)} al dia`}</div>
+    <div class="s13 sub">${!F.budget ? 'Poseu un pressupost a Configuració i us direm quant podeu gastar cada dia.'
+      : over ? `El pressupost del mes és de ${fmt0(F.budget)}${F.pend > 0.5 ? `, comptant ${fmt0(F.pend)} de despeses fixes que encara han d'arribar` : ''}.`
+      : `Queden ${fmt0(F.remain)} per ${days === 1 ? 'avui' : `a ${days} dies`}${F.pend > 0.5 ? ` · ja hi hem restat ${fmt0(F.pend)} de fixes pendents` : ''}`}</div></div>`;
+  const diff = F.budget - F.proj;
+  const verdict = F.budget ? (diff >= 0
+    ? `<div class="fc-note ok"><b>Al ritme d'ara acabareu amb ${fmt0(F.proj)}</b>, ${fmt0(diff)} per sota del pressupost ✓</div>`
+    : `<div class="fc-note bad"><b>Al ritme d'ara acabareu amb ${fmt0(F.proj)}</b>, ${fmt0(-diff)} per sobre del pressupost.</div>`)
+    : `<div class="fc-note"><b>Al ritme d'ara acabareu amb ${fmt0(F.proj)}</b>.</div>`;
+  const rows = F.cats.filter(r => r.budget).sort((a, b) => b.proj / b.budget - a.proj / a.budget || b.proj - a.proj).slice(0, isDesk() ? 6 : 4);
+  const row = r => { const o = r.proj > r.budget + 0.5; return `<div class="brow fc-row"><div class="bl"><span class="pill"><span class="dot" style="background:${r.c.color}"></span>${esc(r.c.name)}</span>
+    <span class="num ${o ? 'over' : ''}">${o ? '⚠ ' : ''}${fmt0(r.proj)} <span class="muted">/ ${fmt0(r.budget)}</span></span></div>
+    <div class="bar"><span style="width:${Math.min(1, r.proj / r.budget) * 100}%;background:${o ? css('--bad') : r.c.color}"></span></div><div class="muted s12">ara ${fmt0(r.spent)}${r.pend > 0.5 ? ` · falten ${fmt0(r.pend)} de fixes` : ''}</div></div>`; };
+  const bad = F.cats.filter(r => r.budget && r.proj > r.budget + 0.5).sort((a, b) => (b.proj - b.budget) - (a.proj - a.budget))[0];
+  const warn = bad ? (() => {
+    const room = (bad.budget - bad.spent - bad.pend) / days;
+    return `<div class="fc-warn"><b>⚠ ${esc(bad.c.name)}</b> ${room > 0 ? `va camí de passar-se ${fmt0(bad.proj - bad.budget)}. Si hi gasteu menys de ${fmt0(room)} al dia hi arribareu.` : `ja ha gastat ${fmt0(bad.spent)} dels ${fmt0(bad.budget)} del mes.`}</div>`;
+  })() : '';
+  return `<div class="fc-grid"><div class="fc-col">${hero}<div class="card"><h3>Com acabarà el mes <small>gastat i previsió</small></h3>${forecastSVG(F)}${verdict}</div></div>
+    ${rows.length ? `<div class="fc-col"><div class="card"><h3>Per categoria <small>previsió a final de mes</small></h3><div class="budget">${rows.map(row).join('')}</div></div>${warn}</div>` : ''}</div>`;
+}
+
+/* ---------- CALENDARI DE DESPESES ---------- */
+const WD = ['Dl', 'Dt', 'Dc', 'Dj', 'Dv', 'Ds', 'Dg'];
+const WDL = ['dilluns', 'dimarts', 'dimecres', 'dijous', 'divendres', 'dissabte', 'diumenge'];
+const wdOf = (y, m, d) => (new Date(y, m, d).getDay() + 6) % 7;
+const calAmt = v => (v >= 1000 ? (v / 1000).toFixed(1).replace('.', ',').replace(',0', '') + 'k' : Math.round(v)) + ' €';
+function calInfo(y, m, list) {
+  const now = new Date(), D = new Date(y, m + 1, 0).getDate();
+  const cur = y === now.getFullYear() && m === now.getMonth(), past = y < now.getFullYear() || (y === now.getFullYear() && m < now.getMonth());
+  const upto = cur ? now.getDate() : past ? D : 0;
+  const byDay = Array(D + 1).fill(0); list.forEach(t => { byDay[Number(t.date.slice(8, 10))] += t.amount; });
+  const wd = WD.map((_, w) => { let s = 0, n = 0; for (let i = 1; i <= upto; i++) if (wdOf(y, m, i) === w) { s += byDay[i]; n++; } return n ? s / n : 0; });
+  let maxDay = 0; for (let i = 1; i <= D; i++) if (byDay[i] > byDay[maxDay] || !maxDay && byDay[i]) maxDay = i;
+  return { D, cur, upto, byDay, wd, maxDay, today: cur ? now.getDate() : 0 };
+}
+function calDayHTML(y, m, day, list) {
+  const l = list.filter(t => Number(t.date.slice(8, 10)) === day), wd = WDL[wdOf(y, m, day)];
+  return `<div class="cal-dh"><b>${cap(wd)} ${day} de ${MONTHS[m]}</b><span class="num">${l.length ? fmt(sum(l, t => t.amount)) : ''}</span></div>
+    ${l.length ? moveListHTML(l) : `<div class="muted s13 cal-none">Cap despesa aquest dia.</div>`}`;
+}
+function calendarHTML(y, m, list, sel) {
+  const C = calInfo(y, m, list), first = wdOf(y, m, 1);
+  const max = Math.max(1, ...C.byDay);
+  const free = C.upto ? C.byDay.slice(1, C.upto + 1).filter(v => !v).length : 0;
+  const topWd = C.upto >= 7 ? C.wd.indexOf(Math.max(...C.wd)) : -1;
+  let cells = WD.map(d => `<div class="cal-wh">${d}</div>`).join('') + '<div></div>'.repeat(first);
+  for (let i = 1; i <= C.D; i++) {
+    const v = C.byDay[i], fut = C.cur && i > C.today, a = v ? 0.14 + 0.86 * Math.sqrt(v / max) : 0;
+    const st = v ? `background:rgba(220,38,38,${a.toFixed(2)});${a > 0.55 ? 'color:#fff;' : ''}` : '';
+    cells += `<button type="button" class="cal-c ${i === sel ? 'sel' : ''} ${fut ? 'fut' : ''} ${i === C.today ? 'today' : ''}" data-day="${i}" style="${st}" aria-label="${i} de ${MONTHS[m]}${v ? ': ' + fmt(v) : ''}"><span class="n">${i}</span>${v ? `<span class="v">${calAmt(v)}</span>` : ''}</button>`;
+  }
+  const wmax = Math.max(1, ...C.wd);
+  return `<div class="card calcard" id="calCard"><h3>Calendari de despeses <small>${cap(MONTHS[m])} ${y}</small></h3>
+    <div class="cal-tags">${C.upto ? `<span class="cal-tag">Dies sense despeses: ${free}</span>` : ''}${C.maxDay ? `<span class="cal-tag">Dia més car: ${C.maxDay} · ${fmt0(C.byDay[C.maxDay])}</span>` : ''}${topWd >= 0 && C.wd[topWd] ? `<span class="cal-tag">El ${WDL[topWd]} és el dia que més gasteu</span>` : ''}</div>
+    <div class="cal-body"><div class="cal-grid">${cells}</div>
+    <div class="cal-side"><div id="calDay" class="cal-day">${calDayHTML(y, m, sel, list)}</div>
+      ${C.upto ? `<div class="cal-wd"><div class="cal-dh"><b>Per dia de la setmana</b><span class="muted s12">mitjana</span></div>${WD.map((d, w) => `<div class="wd-row"><span>${d}</span><div class="bar"><span style="width:${C.wd[w] / wmax * 100}%;background:var(--bad)"></span></div><b>${fmt0(C.wd[w])}</b></div>`).join('')}</div>` : ''}</div></div></div>`;
+}
+function bindCalendar(y, m, list, F) {
+  const card = $('#calCard'); if (!card) return;
+  bindTxClicks($('#calDay'));
+  $$('.cal-c', card).forEach(b => b.onclick = () => {
+    if (b.classList.contains('fut')) return;
+    F.day = Number(b.dataset.day);
+    $$('.cal-c', card).forEach(x => x.classList.toggle('sel', x === b));
+    $('#calDay').innerHTML = calDayHTML(y, m, F.day, list); bindTxClicks($('#calDay'));
+  });
+}
+
+/* ---------- VIATGES ---------- */
+const T_EMOJIS = ['✈️', '🏖️', '🏔️', '🏛️', '🗼', '🚗', '🚆', '⛺', '🎿', '🌴', '🗺️', '🚢'];
+const isTripCat = id => !!catById(id)?.is_trip;
+const tripById = id => S.trips.find(x => x.id === id);
+const tripTx = tr => S.tx.filter(t => t.trip_id === tr.id && t.kind === 'expense');
+const tripTotal = tr => sum(tripTx(tr), t => t.amount);
+const tripOrphans = () => S.tx.filter(t => t.kind === 'expense' && isTripCat(t.category_id) && !tripById(t.trip_id));
+function tripTag(t) { const tr = t.trip_id && tripById(t.trip_id); return tr ? `<span class="tag">${tr.emoji} ${esc(tr.name)}</span>` : ''; }
+function tripSortKey(tr) { const l = tripTx(tr); return tr.start_date || (l.length ? l.map(t => t.date).sort().pop() : (tr.created_at || '').slice(0, 10)); }
+const sortedTrips = () => [...S.trips].sort((a, b) => tripSortKey(b).localeCompare(tripSortKey(a)) || b.id - a.id);
+const dParts = iso => { const [y, m, d] = iso.split('-').map(Number); return { y, m: m - 1, d }; };
+function tripWhen(tr) {
+  const a = tr.start_date && dParts(tr.start_date), b = tr.end_date && dParts(tr.end_date);
+  if (a && b) {
+    if (a.y === b.y && a.m === b.m) return a.d === b.d ? `${a.d} ${MSHORT[a.m]}. ${a.y}` : `${a.d}–${b.d} ${MSHORT[a.m]}. ${a.y}`;
+    return a.y === b.y ? `${a.d} ${MSHORT[a.m]}. – ${b.d} ${MSHORT[b.m]}. ${b.y}` : `${a.d} ${MSHORT[a.m]}. ${a.y} – ${b.d} ${MSHORT[b.m]}. ${b.y}`;
+  }
+  const x = a || b; return x ? `${x.d} ${MSHORT[x.m]}. ${x.y}` : '';
+}
+const tripDays = tr => (tr.start_date && tr.end_date ? Math.round((new Date(tr.end_date) - new Date(tr.start_date)) / 864e5) + 1 : 0);
+function paidSpan(l) {
+  if (!l.length) return '';
+  const ms = l.map(t => ymIso(t.date)), a = Math.min(...ms), b = Math.max(...ms), lb = ym => `${MSHORT[ym % 12]}. ${Math.floor(ym / 12)}`;
+  return a === b ? `pagat el ${lb(a)}` : `pagat entre ${lb(a)} i ${lb(b)}`;
+}
+async function reloadTrips() {
+  const { data, error } = await sb.from('trips').select('*').order('id');
+  if (error) throw error;
+  S.trips = data.map(x => ({ ...x, budget: x.budget == null ? null : Number(x.budget) }));
+}
+async function setTrip(ids, tripId) {
+  if (!ids.length) return true;
+  const { error } = await sb.from('transactions').update({ trip_id: tripId }).in('id', ids);
+  if (error) { fail(error); return false; }
+  S.tx.forEach(t => { if (ids.includes(t.id)) { t.trip_id = tripId; if (t.raw) t.raw.trip_id = tripId; } });
+  return true;
+}
+const tripOpts = (sel = '') => sortedTrips().map(tr => `<option value="${tr.id}" ${String(tr.id) === String(sel) ? 'selected' : ''}>${tr.emoji} ${esc(tr.name)}</option>`).join('');
+function personSplitHTML(list) {
+  const tot = sum(list, t => t.amount);
+  const rows = S.members.map(m => ({ name: m.name, color: m.color, v: sum(list.filter(t => t.member_id === m.id), t => t.amount) }));
+  rows.push({ name: 'Comunes', color: '#94a3b8', v: sum(list.filter(t => !memById(t.member_id)), t => t.amount) });
+  return `<div class="budget">${rows.filter(r => r.v).map(c => `<div class="brow"><div class="bl"><span class="pill"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</span><span class="num">${fmt(c.v)} <span class="muted">· ${pct(c.v / tot)}</span></span></div>
+    <div class="bar"><span style="width:${c.v / tot * 100}%;background:${c.color}"></span></div></div>`).join('')}</div>`;
+}
+
+function viewTrips() {
+  const trips = sortedTrips(), orph = tripOrphans(), tot = sum(trips, tripTotal);
+  const top = trips.length ? trips.reduce((a, b) => (tripTotal(b) > tripTotal(a) ? b : a)) : null;
+  const card = tr => {
+    const l = tripTx(tr), v = sum(l, t => t.amount), b = tr.budget, when = tripWhen(tr), days = tripDays(tr);
+    return `<div class="card tap tcard" data-trip="${tr.id}" role="button" tabindex="0" aria-label="${esc(tr.name)}, ${fmt0(v)}">
+      <div class="trow"><span class="temo">${tr.emoji}</span><div class="b"><div class="tname">${esc(tr.name)}</div><div class="muted s12">${when || 'Sense dates'}${days ? ` · ${days} ${days === 1 ? 'dia' : 'dies'}` : ''}</div></div><div class="tv">${fmt0(v)}</div></div>
+      ${b ? `<div class="bar"><span style="width:${Math.min(1, v / b) * 100}%;background:${v > b ? 'var(--bad)' : 'var(--good-bar)'}"></span></div>
+        <div class="trow s12"><span class="muted">Pressupost ${fmt0(b)}</span><b style="color:${v > b ? 'var(--bad)' : 'var(--good)'}">${v > b ? 'passat ' + fmt0(v - b) : 'queden ' + fmt0(b - v)}</b></div>` : ''}
+      <div class="s12 muted tfoot">${l.length ? `${l.length} ${l.length === 1 ? 'moviment' : 'moviments'} · ${paidSpan(l)}` : 'Encara sense moviments'}</div></div>`;
+  };
+  $('#view').innerHTML = `
+  <div class="ghead"><h2>Viatges</h2><div class="gacts"><button class="btn primary" id="tNew">+ Nou viatge</button></div></div>
+  ${trips.length ? `<div class="ichips tchips">${chipHTML('Gastat en viatges', fmt0(tot), `${trips.length} ${trips.length === 1 ? 'viatge' : 'viatges'}`, 'blue')}${chipHTML('Per viatge', fmt0(tot / trips.length), 'de mitjana')}${top && tripTotal(top) ? chipHTML('El més car', `${top.emoji} ${esc(top.name)}`, fmt0(tripTotal(top)), 'orange') : ''}</div>` : ''}
+  ${orph.length ? `<div class="card torph"><h3>Sense viatge <small>${orph.length} · ${fmt0(sum(orph, t => t.amount))}</small></h3>
+    <p class="muted s13 tp">Són de la categoria Viatges però encara no són de cap viatge. Tria de quin són.</p>
+    ${orph.slice(0, 40).map(t => { const who = memById(t.member_id)?.name; return `<div class="li"><div class="b"><div class="t">${esc(t.description) || '—'}</div><div class="s">${fmtDate(t.date)}${who ? ' · ' + esc(who) : ' · Comunes'}</div></div><span class="amt">−${fmt(t.amount)}</span>
+      <select class="tsel" data-assign="${t.id}" aria-label="Viatge de ${esc(t.description)}"><option value="">Tria el viatge…</option>${tripOpts()}<option value="__new">+ Nou viatge…</option></select></div>`; }).join('')}
+    ${orph.length > 40 ? `<p class="muted s13">I ${orph.length - 40} més.</p>` : ''}</div>` : ''}
+  ${trips.length ? `<div class="ggrid">${trips.map(card).join('')}</div>`
+    : `<div class="card gempty"><div class="gemo-big">🧳</div><h3>Encara no teniu cap viatge</h3><p class="muted">Creeu-ne un i hi podreu posar el vol, l'hotel i la resta de despeses, encara que les pagueu en mesos o anys diferents. Així veureu quant us ha costat cada viatge.</p><button class="btn primary" id="tNew2">Crear el primer viatge</button></div>`}`;
+  $$('[data-trip]').forEach(el => { const o = () => popTrip(Number(el.dataset.trip)); el.onclick = o; el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); o(); } }; });
+  for (const id of ['tNew', 'tNew2']) if ($('#' + id)) $('#' + id).onclick = () => popTripEdit(null);
+  $$('[data-assign]').forEach(s => s.onchange = async () => {
+    const txId = Number(s.dataset.assign);
+    if (s.value === '__new') { s.value = ''; popTripEdit(null, [txId]); return; }
+    if (!s.value) return;
+    if (await setTrip([txId], Number(s.value))) { toast(`Afegit a ${tripById(Number(s.value)).name}`); route(); }
+  });
+}
+
+function popTrip(id) {
+  const t0 = tripById(id); if (!t0) return;
+  openPop({ title: `${t0.emoji} ${t0.name}`, sub: tripWhen(t0), onClose: route, render: () => {
+    const tr = tripById(id), l = tripTx(tr).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id), v = sum(l, t => t.amount), b = tr.budget, days = tripDays(tr);
+    if (!l.length) return `<div class="gempty"><div class="gemo-big">${tr.emoji}</div><p class="muted">Encara no hi ha cap moviment en aquest viatge. Afegiu-hi el vol, l'hotel o el que hàgiu pagat, sigui del mes que sigui.</p>
+      <button class="btn primary" id="tpAdd">+ Afegir moviments</button></div><div class="actions gfoot"><button class="btn ghost sm" id="tEdit">Editar</button><button class="btn danger sm" id="tDel">Esborrar</button></div>`;
+    const ms = l.map(t => ymIso(t.date)), a = Math.min(...ms), z = Math.max(...ms), items = [];
+    for (let ym = Math.max(a, z - 23); ym <= z; ym++) items.push({ m: cap(MSHORT[ym % 12]), parts: [{ color: css('--primary'), v: sum(l.filter(t => ymIso(t.date) === ym), t => t.amount) }] });
+    const cats = byCategory(l, 8);
+    return `${chips2x2(chipHTML('Total del viatge', fmt0(v), `${l.length} ${l.length === 1 ? 'moviment' : 'moviments'}`, 'blue'),
+        days ? chipHTML('Per dia', fmt0(v / days), `${days} ${days === 1 ? 'dia' : 'dies'}`) : chipHTML('Per dia', '—', 'poseu-hi les dates'),
+        b ? chipHTML(v > b ? 'Passat del pressupost' : 'Queda del pressupost', fmt0(Math.abs(b - v)), `pressupost ${fmt0(b)}`, v > b ? 'red' : 'green') : chipHTML('Pressupost', '—', 'sense pressupost'),
+        chipHTML('Quan es va pagar', a === z ? cap(MSHORT[a % 12]) + '. ' + Math.floor(a / 12) : `${z - a + 1} mesos`, a === z ? 'tot el mateix mes' : paidSpan(l).replace('pagat ', '')))}
+      ${a !== z ? `<h4 class="tight">Quan ho heu pagat</h4>${colsHTML(items, { h: 110 })}` : ''}
+      <div class="tcols"><div><h4 class="tight">Qui ho ha pagat</h4>${personSplitHTML(l)}</div>${cats.length > 1 ? `<div><h4 class="tight">En què</h4>${catListHTML2(cats, v)}</div>` : ''}</div>
+      <h4 class="tight">Moviments <small class="muted">${l.length}</small></h4>${moveListHTML(l)}
+      <div class="ichips two gbtns"><button class="btn primary" id="tpAdd">+ Afegir o treure moviments</button></div>
+      <div class="actions gfoot"><button class="btn ghost sm" id="tEdit">Editar</button><button class="btn danger sm" id="tDel">Esborrar</button></div>`;
+  }, after: root => {
+    $$('[data-tx]', root).forEach(el => { const go = () => { const t = S.tx.find(x => x.id == el.dataset.tx); closePop(); openTx(t); }; el.addEventListener('click', go); el.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }); });
+    $('#tpAdd', root).onclick = () => popTripPick(id);
+    $('#tEdit', root).onclick = () => popTripEdit(id);
+    $('#tDel', root).onclick = async () => {
+      const tr = tripById(id);
+      if (!confirm(`Esborrar el viatge «${tr.name}»? Els moviments no s'esborren: només deixen de ser d'aquest viatge.`)) return;
+      const { error } = await sb.from('trips').delete().eq('id', id); if (error) return fail(error);
+      S.tx.forEach(t => { if (t.trip_id === id) { t.trip_id = null; if (t.raw) t.raw.trip_id = null; } });
+      S.trips = S.trips.filter(x => x.id !== id); toast('Viatge esborrat'); closePop();
+    };
+  } });
+}
+
+function popTripPick(id) {
+  const tr = tripById(id); if (!tr) return;
+  const was = new Set(tripTx(tr).map(t => t.id)), sel = new Set(was);
+  let all = false, q = '';
+  const cands = () => {
+    let l = S.tx.filter(t => t.kind === 'expense' && (sel.has(t.id) || all || isTripCat(t.category_id)));
+    if (q) { const n = norm(q); l = l.filter(t => norm(t.description + ' ' + (t.notes || '') + ' ' + catName(t.category_id)).includes(n)); }
+    return l;
+  };
+  const listHTML = () => {
+    const l = cands(), shown = l.slice(0, 150);
+    if (!l.length) return `<div class="empty">${all ? 'No hi ha cap despesa amb aquesta cerca.' : 'No hi ha despeses de la categoria Viatges. Marqueu «Totes les despeses» per triar-ne d\'altres.'}</div>`;
+    return shown.map(t => { const other = t.trip_id && t.trip_id !== id && tripById(t.trip_id);
+      return `<label class="tp-row"><input type="checkbox" data-id="${t.id}" ${sel.has(t.id) ? 'checked' : ''}><div class="b"><div class="t">${esc(t.description) || '—'}</div><div class="s">${esc(catName(t.category_id))} · ${fmtDate(t.date)}${other ? ` · ara a ${other.emoji} ${esc(other.name)}` : ''}</div></div><span class="amt">−${fmt(t.amount)}</span></label>`; }).join('')
+      + (l.length > shown.length ? `<p class="muted s13">Mostrant ${shown.length} de ${l.length}. Cerqueu per trobar-ne més.</p>` : '');
+  };
+  const count = () => { const l = S.tx.filter(t => sel.has(t.id)); $('#tpN').textContent = `${l.length} ${l.length === 1 ? 'moviment' : 'moviments'} · ${fmt0(sum(l, t => t.amount))}`; };
+  openPop({ title: `${tr.emoji} ${tr.name}`, sub: "Marqueu els moviments d'aquest viatge, siguin del mes que siguin", wide: false, onClose: route, render: () => `
+    <div class="tpick-h"><input type="search" id="tpQ" placeholder="Cerca, p. ex. Vueling o hotel" aria-label="Cerca"><label class="check"><input type="checkbox" id="tpAll"> Totes les despeses, no només les de Viatges</label></div>
+    <div id="tpList" class="tplist"></div>
+    <div class="actions tp-foot"><span class="muted s13" id="tpN"></span><span class="sp"></span><button class="btn ghost" id="tpCancel">Cancel·lar</button><button class="btn primary" id="tpOk">Desar</button></div>`,
+  after: root => {
+    const draw = () => { $('#tpList').innerHTML = listHTML(); count(); };
+    $('#tpList', root).addEventListener('change', e => { const c = e.target.closest('[data-id]'); if (!c) return; const i = Number(c.dataset.id); if (c.checked) sel.add(i); else sel.delete(i); count(); });
+    let qt; $('#tpQ', root).oninput = e => { clearTimeout(qt); qt = setTimeout(() => { q = e.target.value; draw(); }, 200); };
+    $('#tpAll', root).onchange = e => { all = e.target.checked; draw(); };
+    $('#tpCancel', root).onclick = () => popTrip(id);
+    $('#tpOk', root).onclick = async () => {
+      const add = [...sel].filter(i => !was.has(i)), rem = [...was].filter(i => !sel.has(i));
+      if (!(await setTrip(add, id)) || !(await setTrip(rem, null))) return;
+      if (add.length || rem.length) toast('Viatge actualitzat');
+      popTrip(id);
+    };
+    draw();
+  } });
+}
+
+function popTripEdit(id, assign = null) {
+  const tr = id ? tripById(id) : null;
+  const st = { emoji: tr?.emoji || '✈️' };
+  openPop({ title: tr ? 'Editar viatge' : 'Nou viatge', wide: false, onClose: route, render: () => `<form id="tEditF" class="gedit">
+    <label>Nom<input id="teName" required maxlength="60" value="${esc(tr?.name || '')}" placeholder="p. ex. Roma"></label>
+    <div class="flabel">Icona</div><div class="gemos">${T_EMOJIS.map(e => `<button type="button" class="gemo-b ${e === st.emoji ? 'on' : ''}" data-e="${e}" aria-label="Icona ${e}">${e}</button>`).join('')}</div>
+    <div class="grid2"><label>Del<input id="teFrom" type="date" value="${tr?.start_date || ''}"></label><label>Al<input id="teTo" type="date" value="${tr?.end_date || ''}"></label></div>
+    <label>Pressupost del viatge (€)<input id="teBudget" inputmode="decimal" value="${tr?.budget != null ? String(tr.budget).replace('.', ',') : ''}" placeholder="Opcional"></label>
+    <p class="muted s13" style="margin:0">Les dates són les del viatge. Els moviments poden ser de qualsevol mes: el vol pagat al novembre, l'hotel a l'octubre…</p>
+    <div class="actions"><span class="sp"></span><button type="button" class="btn ghost" id="teCancel">Cancel·lar</button><button class="btn primary" type="submit">${tr ? 'Desar' : 'Crear viatge'}</button></div></form>`,
+  after: root => {
+    $$('.gemo-b', root).forEach(b => b.onclick = () => { st.emoji = b.dataset.e; $$('.gemo-b', root).forEach(x => x.classList.toggle('on', x === b)); });
+    $('#teCancel', root).onclick = () => (tr ? popTrip(id) : closePop());
+    $('#tEditF', root).onsubmit = async e => {
+      e.preventDefault();
+      const name = $('#teName').value.trim(), b = parseNum($('#teBudget').value);
+      let from = $('#teFrom').value || null, to = $('#teTo').value || null;
+      if (!name) return toast('Posa-li un nom');
+      if (from && to && to < from) [from, to] = [to, from];
+      const row = { name, emoji: st.emoji, start_date: from, end_date: to, budget: b > 0 ? b : null };
+      if (tr) {
+        const { error } = await sb.from('trips').update(row).eq('id', id); if (error) return fail(error);
+        await reloadTrips().catch(fail); toast('Viatge desat'); popTrip(id);
+      } else {
+        const { data, error } = await sb.from('trips').insert(row).select().single(); if (error) return fail(error);
+        await reloadTrips().catch(fail);
+        if (assign) await setTrip(assign, data.id);
+        toast('Viatge creat'); popTrip(data.id);
+      }
+    };
+    if (!tr) setTimeout(() => $('#teName')?.focus(), 30);
+  } });
+}
+
 /* ---------- DESPESES / INGRESSOS ---------- */
 function catCardHTML(list, isExp) {
   const r = byCategory(list, 50), t = sum(r, x => x.v);
@@ -950,6 +1252,12 @@ function viewList(kind) {
   if (F.p !== 'all') list = list.filter(t => String(t.member_id ?? 'none') === F.p);
   if (F.q) { const q = norm(F.q); list = list.filter(t => norm(t.description + ' ' + (t.notes || '')).includes(q)); }
   const nF = (F.c !== 'all') + (F.p !== 'all') + (!!F.q);
+  let calSel = 0;
+  if (isExp && F.m !== 'all') {
+    const ck = `${y}-${F.m}`, C = calInfo(y, Number(F.m), list);
+    if (F.dayKey !== ck || !F.day || F.day > C.D || (C.cur && F.day > C.today)) { F.dayKey = ck; F.day = C.cur ? C.today : (C.maxDay || 1); }
+    calSel = F.day;
+  }
 
   const total = sum(list, t => t.amount);
   const nm = F.m === 'all' ? Math.max(monthsElapsed(y), 1) : 1;
@@ -983,7 +1291,9 @@ function viewList(kind) {
       ? kpi('Fixes', fmt(fixed), total ? pct(fixed / total) + ' del total' : '') + kpi('Variables', fmt(total - fixed), total ? pct((total - fixed) / total) + ' del total' : '')
       : memberKPIs.slice(0, 2).map(([m, v]) => kpi(esc(m.name), fmt(v), total ? pct(v / total) + ' del total' : '')).join('')}
   </div>
+  ${isExp && F.m !== 'all' && y === new Date().getFullYear() && Number(F.m) === new Date().getMonth() ? forecastHTML(y, Number(F.m)) : ''}
   ${isExp ? `<div class="grid cols2e">${F.m !== 'all' ? budgetCardHTML(y, Number(F.m)) : ''}${catCardHTML(list, isExp)}${F.m === 'all' ? personCardHTML(list) : ''}</div>
+  ${F.m !== 'all' ? calendarHTML(y, Number(F.m), list, calSel) : ''}
   <div class="grid cols2e"><div class="card"><h3>Fixes i variables per mes</h3><div id="monBox"></div></div>${F.m !== 'all' ? personCardHTML(list) : ''}</div>`
   : `${F.m !== 'all' ? `<div class="grid cols2e">${balanceCardHTML(y, Number(F.m)) + contribCardHTML(y, Number(F.m))}</div>` : ''}
   <div class="grid cols2e">${catCardHTML(list, isExp)}<div class="card"><h3>Aportacions per mes</h3><div id="monBox"></div></div></div>`}
@@ -1023,6 +1333,7 @@ function viewList(kind) {
   if ($('#fClear')) $('#fClear').onclick = () => { F.c = 'all'; F.p = 'all'; F.q = ''; upd(); };
   let qt; $('#fQ').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; upd(); setTimeout(() => { const i = $('#fQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 350); };
   bindTxClicks();
+  if (isExp && F.m !== 'all') bindCalendar(y, Number(F.m), list, F);
 }
 
 /* ---------- blocs mensuals i anuals (abans a Mes a mes) ---------- */
@@ -1265,6 +1576,13 @@ function setKind(k) {
   $('#txCat').innerHTML = catsOf(k).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('') + '<option value="">Sense categoria</option>';
   if ([...$('#txCat').options].some(o => o.value === cur)) $('#txCat').value = cur;
   $('#txMemberLbl').textContent = k === 'income' ? 'Qui ho aporta' : 'Qui ho ha pagat';
+  syncTripRow();
+}
+function fillTripSel(v) { $('#txTrip').innerHTML = '<option value="">Cap viatge</option>' + tripOpts(v ?? '') + '<option value="__new">+ Nou viatge…</option>'; $('#txTrip').value = v ?? ''; }
+// el camp Viatge surt quan la categoria és de viatges (o si el moviment ja en té un)
+function syncTripRow() {
+  const v = $('#txTrip').value;
+  $('#txTripRow').classList.toggle('hidden', !(dKind === 'expense' && (isTripCat(Number($('#txCat').value)) || (v && v !== '__new'))));
 }
 function openTx(t, kind) {
   t = rawOf(t);
@@ -1279,16 +1597,25 @@ function openTx(t, kind) {
   $('#txCat').value = t ? (t.category_id ?? '') : (catsOf(dKind)[0]?.id ?? '');
   $('#txMember').value = t ? (t.member_id ?? '') : (dKind === 'income' && S.me ? S.me.id : '');
   $('#txFixed').checked = t ? t.is_fixed : !!catById(Number($('#txCat').value))?.is_fixed;
+  fillTripSel(t?.trip_id ?? ''); syncTripRow();
   $('#txDelete').classList.toggle('hidden', !t);
   $('#txDialog').showModal(); lockBg(true);
   if (!t) $('#txAmount').focus();
 }
 $$('#txKind button').forEach(b => b.onclick = () => { setKind(b.dataset.k); if (!editing) { $('#txCat').value = catsOf(dKind)[0]?.id ?? ''; $('#txFixed').checked = !!catById(Number($('#txCat').value))?.is_fixed; } });
-$('#txCat').onchange = () => { if (!editing) $('#txFixed').checked = !!catById(Number($('#txCat').value))?.is_fixed; };
+$('#txCat').onchange = () => { if (!editing) $('#txFixed').checked = !!catById(Number($('#txCat').value))?.is_fixed; syncTripRow(); };
+$('#txTrip').onchange = async () => {
+  if ($('#txTrip').value !== '__new') return;
+  const name = (prompt('Nom del viatge (p. ex. Roma)') || '').trim();
+  if (!name) { $('#txTrip').value = ''; return; }
+  const { data, error } = await sb.from('trips').insert({ name }).select().single();
+  if (error) { $('#txTrip').value = ''; return fail(error); }
+  await reloadTrips().catch(fail); fillTripSel(data.id); toast('Viatge creat');
+};
 $('#txCancel').onclick = () => $('#txDialog').close();
 $('#txDialog').addEventListener('close', () => lockBg(false));
 $('#homeBtn').onclick = () => { S.year = new Date().getFullYear(); fillYears(); if (current() === 'resum') route(); else location.hash = '#/resum'; scrollTo({ top: 0 }); };
-$('#addBtn').onclick = () => current() === 'objectius' ? popGoalEdit(null) : openTx(null, current() === 'ingressos' ? 'income' : 'expense');
+$('#addBtn').onclick = () => current() === 'objectius' ? popGoalEdit(null) : current() === 'viatges' ? popTripEdit(null) : openTx(null, current() === 'ingressos' ? 'income' : 'expense');
 $('#txForm').addEventListener('submit', async e => {
   e.preventDefault();
   const amount = Math.abs(parseNum($('#txAmount').value));
@@ -1298,6 +1625,7 @@ $('#txForm').addEventListener('submit', async e => {
     category_id: $('#txCat').value ? Number($('#txCat').value) : null,
     member_id: $('#txMember').value ? Number($('#txMember').value) : null,
     description: $('#txDesc').value.trim(), notes: $('#txNotes').value.trim() || null, is_fixed: $('#txFixed').checked,
+    trip_id: !$('#txTripRow').classList.contains('hidden') && /^\d+$/.test($('#txTrip').value) ? Number($('#txTrip').value) : null,
   };
   const catChanged = editing && editing.category_id !== row.category_id;
   const q = editing ? sb.from('transactions').update(row).eq('id', editing.id).select().single() : sb.from('transactions').insert(row).select().single();
