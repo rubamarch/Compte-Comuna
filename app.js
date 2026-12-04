@@ -106,7 +106,7 @@ async function loadAll() {
     S.tx.push(...data.map(derive));
     if (data.length < 1000) break;
   }
-  await reloadGoals().catch(e => { console.warn('objectius', e); S.goals = []; S.gmoves = []; });
+  await reloadGoals().then(runAutoGoals).catch(e => { console.warn('objectius', e); });
   S.me = S.members.find(x => x.user_id === S.user?.id) || null;
   fillYears();
 }
@@ -452,6 +452,7 @@ function viewResum() {
       <div class="kpi tap" data-pop="krate" role="button" tabindex="0"><div class="lbl">Taxa d'estalvi</div><div class="ring">${ringHTML(inc ? sav / inc : 0)}<div class="val pos" style="margin:0">${inc ? pct(sav / inc) : '—'}</div></div></div>
     </div>
   </div>
+  <div class="gres-wrap">${goalsResumCardHTML()}</div>
   <div class="secs">
     <section class="card"><div class="sec-h"><h3>Flux mensual</h3>${det('flux')}</div>
       ${legendHTML([['Ingressos', css('--income')], ['Despeses', css('--expense')]])}
@@ -632,124 +633,152 @@ function popAport(D) {
 }
 
 /* ---------- OBJECTIUS D'ESTALVI ----------
-   Els diners no es mouen: es queden a la compte i només se n'aparta una part per a cada objectiu. */
+   Els diners no es mouen: es queden a la compte i només se n'aparta una part per a cada objectiu.
+   - A l'inici de cada mes s'aparta sola l'aportació automàtica de cada objectiu.
+   - En acabar el mes es mira el pressupost: si n'ha sobrat, es pot posar a un objectiu;
+     si us heu passat, es pot regularitzar amb el que aquell mes havia anat als objectius. */
 const G_EMOJIS = ['✈️', '🛟', '🚗', '🏠', '💍', '👶', '🎁', '🐶', '🎓', '🛋️', '💻', '🎯'];
 const G_COLORS = ['#2563eb', '#16a34a', '#a855f7', '#ec4899', '#f59e0b', '#14b8a6'];
 const ymOf = d => d.getFullYear() * 12 + d.getMonth();
+const ymIso = iso => { const [y, m] = iso.split('-').map(Number); return y * 12 + m - 1; };
+const ymKey = ym => `${Math.floor(ym / 12)}-${pad(ym % 12 + 1)}`;
 const ymLabel = ym => `${MONTHS[ym % 12]} de ${Math.floor(ym / 12)}`;
+const ymFirst = ym => `${ymKey(ym)}-01`;
 const goalMoves = g => S.gmoves.filter(x => x.goal_id === g.id);
 const goalSaved = g => sum(goalMoves(g), x => x.amount);
 const goalLeft = g => Math.max(0, Number(g.target) - goalSaved(g));
-function goalMonths(g) {
-  if (!g.target_date) return null;
-  const [y, m] = g.target_date.split('-').map(Number);
-  return Math.max(1, (y * 12 + m - 1) - ymOf(new Date()));
-}
-function goalNeed(g) {
-  const left = goalLeft(g); if (left <= 0) return 0;
-  const n = goalMonths(g);
-  return n ? left / n : Math.min(left, Number(g.monthly) || 0);
-}
-// ritme: mitjana del que s'hi ha apartat els últims 3 mesos
-function goalPace(g) {
-  const now = ymOf(new Date());
-  return sum(goalMoves(g).filter(x => { const [y, m] = x.date.split('-').map(Number); return x.amount > 0 && now - (y * 12 + m - 1) <= 2; }), x => x.amount) / 3;
-}
-function goalEta(g) { const p = goalPace(g), left = goalLeft(g); if (left <= 0) return 0; return p > 0 ? ymOf(new Date()) + Math.ceil(left / p) : null; }
-// estalvi mitjà dels últims 6 mesos tancats que tenen moviments
-function avgSaving() {
-  const now = new Date(); const vals = [];
-  for (let k = 1; k <= 6; k++) {
-    const d = new Date(now.getFullYear(), now.getMonth() - k, 1), mt = monthTx(d.getFullYear(), d.getMonth());
-    if (mt.length) vals.push(sum(mt, signed));
-  }
-  return vals.length ? sum(vals) / vals.length : 0;
-}
+const goalAuto = g => Number(g.monthly) || 0;
+function goalMonths(g) { return g.target_date ? Math.max(1, ymIso(g.target_date) - ymOf(new Date())) : null; }
+// el que caldria apartar cada mes per arribar a la data
+function goalNeedByDate(g) { const n = goalMonths(g), left = goalLeft(g); return n && left > 0 ? left / n : 0; }
+// quan hi arribareu: amb l'aportació automàtica (la d'aquest mes ja hi és)
+function goalEta(g) { const left = goalLeft(g), a = goalAuto(g); if (left <= 0) return 0; return a > 0 ? ymOf(new Date()) + Math.ceil(left / a) : null; }
 const activeGoals = () => S.goals.filter(g => !g.archived).sort((a, b) => a.sort - b.sort || a.id - b.id);
 const goalsApartat = () => sum(activeGoals(), g => Math.max(0, goalSaved(g)));
+const goalsDisponible = () => balanceAt(todayISO()) - goalsApartat();
 function gRing(p, color, size = 56, stroke = 6, inner = '') {
   const r = (size - stroke) / 2, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, p)) * c;
   return `<div class="gring" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--grid)" stroke-width="${stroke}"/>
     <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${color}" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${f.toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${size / 2} ${size / 2})"/></svg><div class="gin">${inner}</div></div>`;
 }
-// mes tancat que toca repartir (el mes anterior) i quant s'hi va estalviar
-function splitInfo() {
-  const d = new Date(), p = new Date(d.getFullYear(), d.getMonth() - 1, 1);
-  const key = `${p.getFullYear()}-${pad(p.getMonth() + 1)}`, mt = monthTx(p.getFullYear(), p.getMonth());
-  return { key, m: p.getMonth(), y: p.getFullYear(), sav: sum(mt, signed), has: mt.length > 0, done: S.settings.goals_split === key };
-}
 
-function viewGoals() {
-  const goals = activeGoals(), arch = S.goals.filter(g => g.archived);
-  const saldo = balanceAt(todayISO()), ap = goalsApartat(), lliure = saldo - ap;
-  const need = sum(goals, goalNeed), avg = avgSaving(), sp = splitInfo();
-  const near = goals.filter(g => goalLeft(g) > 0).sort((a, b) => goalSaved(b) / b.target - goalSaved(a) / a.target)[0];
-  const card = g => {
-    const s = goalSaved(g), p = s / g.target, done = s >= g.target, n = goalNeed(g);
-    return `<div class="card tap gcard" data-goal="${g.id}" role="button" tabindex="0" aria-label="${esc(g.name)}, ${pct(p)}">
-      <div class="row">${gRing(p, g.color, 56, 6, `<span class="gemo">${g.emoji}</span>`)}<div class="gnum"><div class="gp">${done ? '✓' : pct(p)}</div><div class="muted s12">${g.target_date ? cap(ymLabel(Number(g.target_date.slice(0, 4)) * 12 + Number(g.target_date.slice(5, 7)) - 1)) : 'Sense data'}</div></div></div>
-      <div class="gname">${esc(g.name)}${done ? ' <span class="tag gdone">aconseguit</span>' : ''}</div>
-      <div class="bar"><span style="width:${Math.min(1, Math.max(0, p)) * 100}%;background:${g.color}"></span></div>
-      <div class="row s13"><span><b>${fmt0(s)}</b> <span class="muted">de ${fmt0(g.target)}</span></span><span class="muted">${done ? 'complet' : n ? fmt0(n) + ' al mes' : 'falten ' + fmt0(goalLeft(g))}</span></div></div>`;
-  };
-  // historial: el que s'ha apartat cada mes, per objectiu
-  const now = ymOf(new Date()), hist = [];
-  for (let k = 5; k >= 0; k--) {
-    const ym = now - k;
-    hist.push({ m: cap(MSHORT[ym % 12]), parts: goals.map(g => ({ color: g.color, v: Math.max(0, sum(goalMoves(g).filter(x => { const [y, mm] = x.date.split('-').map(Number); return y * 12 + mm - 1 === ym; }), x => x.amount)) })) });
-  }
-  $('#view').innerHTML = `
-  <div class="ghead"><h2>Objectius</h2><div class="gacts">${goals.length ? `<button class="btn" id="gSplit">Repartir l'estalvi</button>` : ''}<button class="btn primary" id="gNew">+ Nou objectiu</button></div></div>
-  ${goals.length && !sp.done && sp.has && sp.sav > 0 ? `<div class="card gbanner"><div><b>Al ${MONTHS[sp.m]} heu estalviat ${fmt0(sp.sav)}.</b><div class="muted s13">Voleu apartar-ne una part per als objectius?</div></div>
-    <div class="gacts"><button class="btn ghost sm" id="gSkip">Ara no</button><button class="btn primary sm" id="gSplit2">Repartir</button></div></div>` : ''}
-  <div class="gtop">
-    <div class="card ghero"><div class="lbl">Saldo de la compte</div><div class="big">${fmt0(saldo)}</div>
-      <div class="gsplitbar">${goals.map(g => `<span style="width:${saldo > 0 ? Math.max(0, goalSaved(g)) / saldo * 100 : 0}%;background:${g.color}"></span>`).join('')}</div>
-      <div class="row s12"><span>Apartat ${fmt0(ap)}</span><span>Lliure ${fmt0(lliure)}</span></div></div>
-    ${goals.length ? `<div class="gchips">${chipHTML('Cal apartar al mes', fmt0(need), `entre ${goals.length} ${goals.length === 1 ? 'objectiu' : 'objectius'}`, 'blue')}
-      ${chipHTML('Estalvieu de mitjana', fmt0(avg), avg >= need ? 'al bon ritme ✓' : `falten ${fmt0(need - avg)} al mes`, avg >= need ? 'green' : 'red')}
-      ${near ? chipHTML('El més a prop', `${near.emoji} ${pct(goalSaved(near) / near.target)}`, esc(near.name)) : ''}</div>` : ''}
-  </div>
-  ${goals.length ? `<div class="ggrid">${goals.map(card).join('')}</div>
-    <div class="card"><h3>Apartat cada mes <small>últims 6 mesos</small></h3>${legendHTML(goals.map(g => [g.name, g.color]))}${colsHTML(hist)}</div>`
-    : `<div class="card gempty"><div class="gemo-big">🎯</div><h3>Encara no teniu cap objectiu</h3><p class="muted">Per exemple unes vacances, un fons per a imprevistos o un cotxe. Els diners es queden a la compte; només n'aparteu una part.</p><button class="btn primary" id="gNew2">Crear el primer objectiu</button></div>`}
-  ${arch.length ? `<details class="card garch"><summary><h3>Arxivats <small>${arch.length}</small></h3></summary>${arch.map(g => `<div class="li tap" data-goal="${g.id}" role="button" tabindex="0"><span class="gemo">${g.emoji}</span><div class="b"><div class="t">${esc(g.name)}</div><div class="s">${fmt0(goalSaved(g))} de ${fmt0(g.target)}</div></div><span class="muted">›</span></div>`).join('')}</details>` : ''}`;
-  $$('[data-goal]').forEach(el => { const o = () => popGoal(Number(el.dataset.goal)); el.onclick = o; el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); o(); } }; });
-  for (const id of ['gNew', 'gNew2']) if ($('#' + id)) $('#' + id).onclick = () => popGoalEdit(null);
-  for (const id of ['gSplit', 'gSplit2']) if ($('#' + id)) $('#' + id).onclick = popSplit;
-  if ($('#gSkip')) $('#gSkip').onclick = async () => { await saveSplitKey(sp.key); route(); };
-}
-async function saveSplitKey(key) {
-  const { error } = await sb.from('settings').update({ goals_split: key }).eq('id', 1);
-  if (error) return fail(error);
-  S.settings.goals_split = key;
-}
 async function reloadGoals() {
   const [g, m] = await Promise.all([sb.from('goals').select('*').order('sort').order('id'), sb.from('goal_moves').select('*').order('date', { ascending: false }).order('id', { ascending: false })]);
   if (g.error) throw g.error; if (m.error) throw m.error;
   S.goals = g.data.map(x => ({ ...x, target: Number(x.target), monthly: x.monthly == null ? null : Number(x.monthly) }));
   S.gmoves = m.data.map(x => ({ ...x, amount: Number(x.amount) }));
 }
+// aportació automàtica: una per objectiu i mes, des del mes que es va crear (si no s'havia obert l'app, es posen les que falten)
+async function runAutoGoals() {
+  const now = ymOf(new Date()), rows = [];
+  for (const g of activeGoals()) {
+    const a = goalAuto(g); if (!(a > 0)) continue;
+    let left = goalLeft(g);
+    for (let ym = ymIso((g.created_at || todayISO()).slice(0, 10)); ym <= now && left > 0; ym++) {
+      const key = `${g.id}-${ymKey(ym)}`;
+      if (S.gmoves.some(x => x.auto_key === key)) continue;
+      const v = Math.min(a, left); left -= v;
+      rows.push({ goal_id: g.id, date: ymFirst(ym), amount: Math.round(v * 100) / 100, note: `Aportació automàtica de ${MONTHS[ym % 12]}`, kind: 'auto', auto_key: key });
+    }
+  }
+  if (!rows.length) return false;
+  const { error } = await sb.from('goal_moves').upsert(rows, { onConflict: 'auto_key', ignoreDuplicates: true });
+  if (error) { console.warn('aportació automàtica', error); return false; }
+  await reloadGoals();
+  return true;
+}
+
+// revisió del mes tancat: pressupost total contra el que s'ha gastat
+function reviewInfo() {
+  const now = ymOf(new Date()), ym = now - 1, y = Math.floor(ym / 12), m = ym % 12;
+  const budget = sum(catsOf('expense').filter(c => !c.return_member_id), c => c.budget);
+  const mt = monthTx(y, m), spent = sum(mt.filter(t => t.kind === 'expense'), t => t.amount);
+  const autos = activeGoals().map(g => ({ g, v: sum(goalMoves(g).filter(x => x.kind === 'auto' && ymIso(x.date) === now), x => x.amount) })).filter(r => r.v > 0);
+  return { key: ymKey(ym), ym, m, y, budget, spent, diff: budget - spent, has: mt.length > 0, done: S.settings.goals_split === ymKey(ym), autos, autoTot: sum(autos, r => r.v) };
+}
+function reviewPending() {
+  const r = reviewInfo();
+  if (r.done || !r.has || !r.budget || !activeGoals().length) return null;
+  if (r.diff > 0.5) return { ...r, type: 'left' };
+  if (r.diff < -0.5 && r.autoTot > 0) return { ...r, type: 'over' };
+  return null;
+}
+async function saveSplitKey(key) {
+  const { error } = await sb.from('settings').update({ goals_split: key }).eq('id', 1);
+  if (error) return fail(error);
+  S.settings.goals_split = key;
+}
+
+// targeta compacta per al Resum
+function goalsResumCardHTML() {
+  const goals = activeGoals();
+  if (!goals.length) return `<a class="card gresum tap" href="#/objectius"><h3>Objectius <small>Crear-ne un ›</small></h3><p class="muted s13" style="margin:0">Aparteu cada mes una part per a unes vacances, imprevistos o el que vulgueu.</p></a>`;
+  const pend = reviewPending();
+  return `<a class="card gresum tap" href="#/objectius" aria-label="Obrir Objectius"><h3>Objectius <small>Veure tots ›</small></h3>
+    <div class="gres-top"><div><div class="muted s12">Disponible de veritat</div><div class="gres-v">${fmt0(goalsDisponible())}</div></div><div style="text-align:right"><div class="muted s12">Apartat</div><div class="gres-v2">${fmt0(goalsApartat())}</div></div></div>
+    ${goals.slice(0, 4).map(g => { const p = goalSaved(g) / g.target; return `<div class="li"><span class="gemo">${g.emoji}</span><div class="b"><div class="row s13"><span class="t">${esc(g.name)}</span><b>${goalSaved(g) >= g.target ? '✓' : pct(p)}</b></div>
+      <div class="bar"><span style="width:${Math.min(1, Math.max(0, p)) * 100}%;background:${g.color}"></span></div></div></div>`; }).join('')}
+    ${pend ? `<div class="gres-alert ${pend.type}">${pend.type === 'left' ? `Al ${MONTHS[pend.m]} us han sobrat ${fmt0(pend.diff)} del pressupost` : `Al ${MONTHS[pend.m]} us vau passar ${fmt0(-pend.diff)} del pressupost`} ›</div>` : ''}</a>`;
+}
+
+function viewGoals() {
+  const goals = activeGoals(), arch = S.goals.filter(g => g.archived);
+  const saldo = balanceAt(todayISO()), ap = goalsApartat(), disp = saldo - ap, auto = sum(goals.filter(g => goalLeft(g) > 0), goalAuto);
+  const pend = reviewPending(), now = ymOf(new Date());
+  const card = g => {
+    const s = goalSaved(g), p = s / g.target, done = s >= g.target, a = goalAuto(g);
+    return `<div class="card tap gcard" data-goal="${g.id}" role="button" tabindex="0" aria-label="${esc(g.name)}, ${pct(p)}">
+      <div class="row">${gRing(p, g.color, 56, 6, `<span class="gemo">${g.emoji}</span>`)}<div class="gnum"><div class="gp">${done ? '✓' : pct(p)}</div><div class="muted s12">${g.target_date ? cap(ymLabel(ymIso(g.target_date))) : 'Sense data'}</div></div></div>
+      <div class="gname">${esc(g.name)}${done ? ' <span class="tag gdone">aconseguit</span>' : ''}</div>
+      <div class="bar"><span style="width:${Math.min(1, Math.max(0, p)) * 100}%;background:${g.color}"></span></div>
+      <div class="row s13"><span><b>${fmt0(s)}</b> <span class="muted">de ${fmt0(g.target)}</span></span><span class="muted">${done ? 'complet' : a ? fmt0(a) + ' cada mes' : 'sense aportació'}</span></div></div>`;
+  };
+  const hist = [];
+  for (let k = 5; k >= 0; k--) { const ym = now - k; hist.push({ m: cap(MSHORT[ym % 12]), parts: goals.map(g => ({ color: g.color, v: Math.max(0, sum(goalMoves(g).filter(x => ymIso(x.date) === ym), x => x.amount)) })) }); }
+  $('#view').innerHTML = `
+  <div class="ghead"><h2>Objectius</h2><div class="gacts"><button class="btn primary" id="gNew">+ Nou objectiu</button></div></div>
+  ${pend ? `<div class="card gbanner ${pend.type}"><div><b>${pend.type === 'left' ? `Al ${MONTHS[pend.m]} us han sobrat ${fmt0(pend.diff)} del pressupost.` : `Al ${MONTHS[pend.m]} us vau passar ${fmt0(-pend.diff)} del pressupost.`}</b>
+    <div class="muted s13">${pend.type === 'left' ? 'Voleu posar-los també a un objectiu?' : `Voleu regularitzar-ho amb els ${fmt0(pend.autoTot)} que aquest mes han anat als objectius?`}</div></div>
+    <div class="gacts"><button class="btn ghost sm" id="gSkip">No</button><button class="btn primary sm" id="gReview">${pend.type === 'left' ? 'Posar-los' : 'Regularitzar'}</button></div></div>` : ''}
+  <div class="gtop">
+    <div class="card ghero"><div class="lbl">Disponible de veritat</div><div class="big">${fmt0(disp)}</div>
+      <div class="s13 gsub">El que tindríeu si traguéssiu els diners dels objectius</div>
+      <div class="gsplitbar">${goals.map(g => `<span style="width:${saldo > 0 ? Math.max(0, goalSaved(g)) / saldo * 100 : 0}%;background:${g.color}"></span>`).join('')}</div>
+      <div class="row s12"><span>Saldo de la compte ${fmt0(saldo)}</span><span>− apartat ${fmt0(ap)}</span></div></div>
+    ${goals.length ? `<div class="gchips">${chipHTML('Apartat als objectius', fmt0(ap), `${goals.length} ${goals.length === 1 ? 'objectiu' : 'objectius'}`, 'blue')}
+      ${chipHTML('Cada inici de mes', fmt0(auto), 'aportació automàtica', 'green')}
+      ${(() => { const r = reviewInfo(); return r.budget ? chipHTML(`Pressupost de ${MONTHS[r.m]}`, (r.diff >= 0 ? 'Sobren ' : 'Passat ') + fmt0(Math.abs(r.diff)), `${fmt0(r.spent)} de ${fmt0(r.budget)}`, r.diff >= 0 ? 'green' : 'red') : chipHTML('Pressupost', 'Sense pressupost', 'posa-ho a Configuració'); })()}</div>` : ''}
+  </div>
+  ${goals.length ? `<div class="ggrid">${goals.map(card).join('')}</div>
+    <div class="card"><h3>Apartat cada mes <small>últims 6 mesos</small></h3>${legendHTML(goals.map(g => [g.name, g.color]))}${colsHTML(hist)}</div>`
+    : `<div class="card gempty"><div class="gemo-big">🎯</div><h3>Encara no teniu cap objectiu</h3><p class="muted">Per exemple unes vacances, un fons per a imprevistos o un cotxe. Cada inici de mes se n'aparta una quantitat sola, i els diners es queden a la compte.</p><button class="btn primary" id="gNew2">Crear el primer objectiu</button></div>`}
+  ${arch.length ? `<details class="card garch"><summary><h3>Arxivats <small>${arch.length}</small></h3></summary>${arch.map(g => `<div class="li tap" data-goal="${g.id}" role="button" tabindex="0"><span class="gemo">${g.emoji}</span><div class="b"><div class="t">${esc(g.name)}</div><div class="s">${fmt0(goalSaved(g))} de ${fmt0(g.target)}</div></div><span class="muted">›</span></div>`).join('')}</details>` : ''}`;
+  $$('[data-goal]').forEach(el => { const o = () => popGoal(Number(el.dataset.goal)); el.onclick = o; el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); o(); } }; });
+  for (const id of ['gNew', 'gNew2']) if ($('#' + id)) $('#' + id).onclick = () => popGoalEdit(null);
+  if ($('#gReview')) $('#gReview').onclick = () => (pend.type === 'left' ? popLeftover(pend) : popRegularize(pend));
+  if ($('#gSkip')) $('#gSkip').onclick = async () => { await saveSplitKey(pend.key); route(); };
+}
 
 function popGoal(id) {
   const g0 = S.goals.find(x => x.id === id); if (!g0) return;
   let mode = null; // 'in' | 'out'
+  const kindLbl = { auto: 'automàtica', extra: 'sobrant del pressupost', regul: 'regularització', manual: '' };
   openPop({ title: `${g0.emoji} ${g0.name}`, sub: g0.archived ? 'Arxivat' : '', onClose: route, render: () => {
-    const g = S.goals.find(x => x.id === id), s = goalSaved(g), p = s / g.target, left = goalLeft(g), n = goalNeed(g), eta = goalEta(g), mv = goalMoves(g);
+    const g = S.goals.find(x => x.id === id), s = goalSaved(g), p = s / g.target, left = goalLeft(g), a = goalAuto(g), eta = goalEta(g), mv = goalMoves(g);
     const now = ymOf(new Date()), items = [];
-    for (let k = 11; k >= 0; k--) { const ym = now - k; items.push({ m: MSHORT[ym % 12].charAt(0).toUpperCase(), parts: [{ color: g.color, v: Math.max(0, sum(mv.filter(x => { const [y, mm] = x.date.split('-').map(Number); return y * 12 + mm - 1 === ym; }), x => x.amount)) }] }); }
-    const tgt = g.target_date ? Number(g.target_date.slice(0, 4)) * 12 + Number(g.target_date.slice(5, 7)) - 1 : null;
+    for (let k = 11; k >= 0; k--) { const ym = now - k; items.push({ m: MSHORT[ym % 12].charAt(0).toUpperCase(), parts: [{ color: g.color, v: Math.max(0, sum(mv.filter(x => ymIso(x.date) === ym), x => x.amount)) }] }); }
+    const tgt = g.target_date ? ymIso(g.target_date) : null, need = goalNeedByDate(g);
     return `<div class="gdet">${gRing(p, g.color, 120, 11, `<div class="gp">${pct(p)}</div><div class="muted s12">fet</div>`)}
       <div><div class="muted s12">Apartat</div><div class="big">${fmt(s)}</div><div class="s13"><span class="muted">de</span> <b>${fmt0(g.target)}</b>${left > 0 ? ` <span class="muted">· falten ${fmt0(left)}</span>` : ' · <b style="color:var(--good)">aconseguit ✓</b>'}</div>
       ${tgt != null ? `<div class="s13"><span class="muted">Per al</span> <b>${ymLabel(tgt)}</b></div>` : ''}</div></div>
-      ${left > 0 ? `<div class="ichips two">${chipHTML('Cal apartar', n ? fmt0(n) + ' / mes' : '—', g.target_date ? `${goalMonths(g)} mesos fins a la data` : n ? 'el que vau triar' : 'sense data ni quantitat', 'blue')}
-        ${chipHTML('Al vostre ritme', eta == null ? 'Sense ritme' : cap(ymLabel(eta)), eta == null ? 'encara no hi heu apartat res els últims mesos' : tgt == null ? 'al ritme dels últims 3 mesos' : eta <= tgt ? 'arribareu a temps ✓' : 'arribareu tard', eta == null ? '' : tgt == null || eta <= tgt ? 'green' : 'red')}</div>` : ''}
+      ${left > 0 ? `<div class="ichips two">${chipHTML('Cada inici de mes', a ? fmt0(a) : 'Res', a ? 'aportació automàtica' : 'no s\'hi aparta res sol', 'blue')}
+        ${chipHTML('Hi arribareu', eta == null ? '—' : cap(ymLabel(eta)), eta == null ? 'poseu-hi una aportació automàtica' : tgt == null ? 'amb l\'aportació de cada mes' : eta <= tgt ? 'a temps ✓' : `tard: caldrien ${fmt0(need)} al mes`, eta == null ? '' : tgt == null || eta <= tgt ? 'green' : 'red')}</div>` : ''}
       ${g.archived ? '' : `<div class="gform ${mode ? '' : 'hidden'}" id="gForm"><div class="grid2"><label>Import (€)<input id="gAmt" inputmode="decimal" placeholder="0,00"></label><label>Nota<input id="gNote" placeholder="${mode === 'out' ? 'p. ex. reserva de l\'hotel' : 'opcional'}"></label></div>
         <div class="actions"><button class="btn ghost" id="gCancel">Cancel·lar</button><button class="btn primary ${mode === 'out' ? 'exp' : 'inc'}" id="gOk">${mode === 'out' ? 'Treure' : 'Apartar'}</button></div></div>
-      <div class="ichips two gbtns ${mode ? 'hidden' : ''}"><button class="btn" id="gOut">− Treure</button><button class="btn primary" id="gIn">+ Apartar diners</button></div>`}
+      <div class="ichips two gbtns ${mode ? 'hidden' : ''}"><button class="btn" id="gOut">− Treure</button><button class="btn primary" id="gIn">+ Apartar més</button></div>`}
       <h4>Apartat cada mes</h4>${colsHTML(items, { h: 120 })}
       <h4>Moviments <small class="muted">${mv.length}</small></h4>
-      ${mv.length ? `<div class="glist">${mv.map(x => `<div class="li"><div class="b"><div class="t">${esc(x.note) || (x.amount >= 0 ? 'Apartat' : 'Tret')}</div><div class="s">${fmtDate(x.date)}</div></div><span class="amt" style="color:${x.amount >= 0 ? 'var(--good)' : 'var(--text)'}">${x.amount >= 0 ? '+' : '−'}${fmt(Math.abs(x.amount))}</span><button class="gdel" data-del="${x.id}" aria-label="Esborrar aquest moviment">✕</button></div>`).join('')}</div>` : '<div class="empty">Encara no hi heu apartat res.</div>'}
+      ${mv.length ? `<div class="glist">${mv.map(x => `<div class="li"><div class="b"><div class="t">${esc(x.note) || (x.amount >= 0 ? 'Apartat' : 'Tret')}</div><div class="s">${fmtDate(x.date)}${kindLbl[x.kind] ? ' · ' + kindLbl[x.kind] : ''}</div></div><span class="amt" style="color:${x.amount >= 0 ? 'var(--good)' : 'var(--text)'}">${x.amount >= 0 ? '+' : '−'}${fmt(Math.abs(x.amount))}</span><button class="gdel" data-del="${x.id}" aria-label="Esborrar aquest moviment">✕</button></div>`).join('')}</div>` : '<div class="empty">Encara no hi heu apartat res.</div>'}
       <div class="actions gfoot"><button class="btn ghost sm" id="gEdit">Editar</button><button class="btn ghost sm" id="gArch">${g.archived ? 'Recuperar' : 'Arxivar'}</button><button class="btn danger sm" id="gDel">Esborrar</button></div>`;
   }, after: (root, draw) => {
     const g = S.goals.find(x => x.id === id);
@@ -760,22 +789,24 @@ function popGoal(id) {
     if ($('#gOk', root)) $('#gOk', root).onclick = async () => {
       const a = parseNum($('#gAmt').value);
       if (!(a > 0)) return toast("Escriu l'import");
-      const before = goalSaved(g);
-      const { error } = await sb.from('goal_moves').insert({ goal_id: id, date: todayISO(), amount: mode === 'out' ? -a : a, note: $('#gNote').value.trim() || null });
+      const before = goalSaved(g), out = mode === 'out';
+      const { error } = await sb.from('goal_moves').insert({ goal_id: id, date: todayISO(), amount: out ? -a : a, note: $('#gNote').value.trim() || null, kind: 'manual' });
       if (error) return fail(error);
       await reloadGoals().catch(fail); mode = null; draw();
-      toast(fmt(a) + (goalSaved(g) > before ? ' apartats' : ' trets'));
+      toast(fmt(a) + (out ? ' trets' : ' apartats'));
       if (before < g.target && goalSaved(g) >= g.target) popGoalDone(id);
     };
     $$('[data-del]', root).forEach(b => b.onclick = async () => {
-      if (!confirm('Esborrar aquest moviment de l\'objectiu?')) return;
-      const { error } = await sb.from('goal_moves').delete().eq('id', Number(b.dataset.del));
-      if (error) return fail(error); await reloadGoals().catch(fail); draw();
+      const mv = S.gmoves.find(x => x.id === Number(b.dataset.del));
+      if (!confirm(mv?.kind === 'auto' ? "Esborrar l'aportació automàtica d'aquest mes? Aquest mes ja no es tornarà a posar." : "Esborrar aquest moviment de l'objectiu?")) return;
+      // l'automàtica es deixa a 0 en lloc d'esborrar-la, així no es torna a crear
+      const r = mv?.kind === 'auto' ? await sb.from('goal_moves').update({ amount: 0, note: (mv.note || '') + ' (anul·lada)' }).eq('id', mv.id) : await sb.from('goal_moves').delete().eq('id', Number(b.dataset.del));
+      if (r.error) return fail(r.error); await reloadGoals().catch(fail); draw();
     });
     $('#gEdit', root).onclick = () => popGoalEdit(id);
     $('#gArch', root).onclick = async () => {
       const { error } = await sb.from('goals').update({ archived: !g.archived }).eq('id', id);
-      if (error) return fail(error); await reloadGoals().catch(fail); toast(g.archived ? 'Objectiu recuperat' : 'Objectiu arxivat. Els diners tornen a quedar lliures.'); closePop();
+      if (error) return fail(error); await reloadGoals().catch(fail); toast(g.archived ? 'Objectiu recuperat' : 'Objectiu arxivat. Els diners tornen a quedar disponibles.'); closePop();
     };
     $('#gDel', root).onclick = async () => {
       if (!confirm(`Esborrar l'objectiu «${g.name}» i tot el que s'hi ha apartat? Els diners de la compte no es toquen.`)) return;
@@ -787,9 +818,9 @@ function popGoal(id) {
 
 function popGoalDone(id) {
   const g = S.goals.find(x => x.id === id); if (!g) return;
-  const first = goalMoves(g).slice(-1)[0], months = first ? Math.max(1, ymOf(new Date()) - ymOf(new Date(first.date)) + 1) : 1;
+  const first = goalMoves(g).slice(-1)[0], months = first ? Math.max(1, ymOf(new Date()) - ymIso(first.date) + 1) : 1;
   openPop({ title: 'Objectiu aconseguit!', wide: false, onClose: route, render: () => `<div class="gdone-pop">${gRing(1, '#16a34a', 130, 12, `<span style="font-size:46px">${g.emoji}</span>`)}
-    <h2>${esc(g.name)}: complet!</h2><p class="muted">Heu apartat ${fmt0(goalSaved(g))} en ${months} ${months === 1 ? 'mes' : 'mesos'}. Bona feina!</p>
+    <h2>${esc(g.name)}: complet!</h2><p class="muted">Heu apartat ${fmt0(goalSaved(g))} en ${months} ${months === 1 ? 'mes' : 'mesos'}. Bona feina! L'aportació automàtica s'atura sola.</p>
     <div class="actions" style="flex-direction:column;align-items:stretch"><button class="btn primary" id="gdNew">Crear un altre objectiu</button><button class="btn" id="gdKeep">Mantenir-lo</button><button class="btn ghost" id="gdArch">Arxivar-lo</button></div></div>`,
   after: root => {
     $('#gdNew', root).onclick = () => popGoalEdit(null);
@@ -806,26 +837,26 @@ function popGoalEdit(id) {
     <div class="flabel">Icona</div><div class="gemos">${G_EMOJIS.map(e => `<button type="button" class="gemo-b ${e === st.emoji ? 'on' : ''}" data-e="${e}" aria-label="Icona ${e}">${e}</button>`).join('')}</div>
     <div class="grid2"><label>Quant necessiteu (€)<input id="geTarget" inputmode="decimal" required value="${g ? String(g.target).replace('.', ',') : ''}" placeholder="2.000"></label>
       <label>Per a quan, si hi ha data<input id="geDate" type="month" value="${g?.target_date ? g.target_date.slice(0, 7) : ''}"></label></div>
-    <label id="geMonthlyL">Quant hi voleu apartar al mes (€)<input id="geMonthly" inputmode="decimal" value="${g?.monthly != null ? String(g.monthly).replace('.', ',') : ''}" placeholder="150"></label>
+    <label>Cada inici de mes, apartar (€)<input id="geMonthly" inputmode="decimal" value="${g?.monthly != null ? String(g.monthly).replace('.', ',') : ''}" placeholder="p. ex. 100"></label>
     ${g ? '' : '<label>Ja hi teniu apartat (€)<input id="geInit" inputmode="decimal" placeholder="Opcional"></label>'}
     <div class="flabel">Color</div><div class="gcolors">${G_COLORS.map(c => `<button type="button" class="gcol ${c === st.color ? 'on' : ''}" data-c="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}</div>
     <div class="card gcalc" id="geCalc"></div>
     <div class="actions"><span class="sp"></span><button type="button" class="btn ghost" id="geCancel">Cancel·lar</button><button class="btn primary" type="submit">${g ? 'Desar' : 'Crear objectiu'}</button></div></form>`,
   after: root => {
     const calc = () => {
-      const t = parseNum($('#geTarget').value), init = g ? goalSaved(g) : (parseNum($('#geInit')?.value) || 0), d = $('#geDate').value;
-      $('#geMonthlyL').classList.toggle('hidden', !!d);
+      const t = parseNum($('#geTarget').value), init = g ? goalSaved(g) : (parseNum($('#geInit')?.value) || 0), d = $('#geDate').value, mo = parseNum($('#geMonthly').value);
       const box = $('#geCalc');
-      if (!(t > 0)) { box.innerHTML = '<span class="muted s13">Posa quant necessiteu i us direm quant cal apartar cada mes.</span>'; return; }
-      const left = Math.max(0, t - init);
-      if (d) {
-        const [y, m] = d.split('-').map(Number), n = Math.max(1, y * 12 + m - 1 - ymOf(new Date())), per = left / n;
-        const others = sum(activeGoals().filter(x => x.id !== id), goalNeed), avg = avgSaving();
-        box.innerHTML = `<div class="row"><b style="color:var(--income-ink)">Cal apartar</b><b class="big2">${fmt0(per)} / mes</b></div><div class="s13">${n} ${n === 1 ? 'mes' : 'mesos'} fins al ${MONTHS[m - 1]}. Amb els altres objectius sumaríeu ${fmt0(per + others)} al mes${avg > 0 ? `, i n'estalvieu ${fmt0(avg)} de mitjana${per + others > avg ? ' ⚠' : ' ✓'}` : ''}.</div>`;
-      } else {
-        const mo = parseNum($('#geMonthly').value);
-        box.innerHTML = mo > 0 ? `<div class="row"><b style="color:var(--income-ink)">Hi arribareu</b><b class="big2">${cap(ymLabel(ymOf(new Date()) + Math.ceil(left / mo)))}</b></div><div class="s13">Apartant-hi ${fmt0(mo)} cada mes.</div>` : '<span class="muted s13">Sense data: digueu quant hi voleu apartar al mes, o deixeu-ho buit i hi aparteu quan vulgueu.</span>';
-      }
+      if (!(t > 0)) { box.innerHTML = '<span class="muted s13">Posa quant necessiteu i quant hi voleu apartar cada mes.</span>'; return; }
+      const left = Math.max(0, t - init), now = ymOf(new Date());
+      const need = d ? left / Math.max(1, ymIso(d + '-01') - now) : 0;
+      const sug = d ? Math.ceil(need / 5) * 5 : 0;
+      if (mo > 0) {
+        const eta = now + Math.max(0, Math.ceil(left / mo) - 1), late = d && eta > ymIso(d + '-01');
+        box.innerHTML = `<div class="row"><b style="color:var(--income-ink)">Hi arribareu</b><b class="big2">${cap(ymLabel(eta))}</b></div><div class="s13">Apartant ${fmt0(mo)} l'1 de cada mes${g ? '' : ' (el primer, ara)'}.${late ? ` ⚠ És tard: per arribar al ${MONTHS[ymIso(d + '-01') % 12]} calen ${fmt0(need)} al mes. <button type="button" class="linkbtn" id="geUse">Posar ${fmt0(sug)}</button>` : d ? ' A temps ✓' : ''}</div>`;
+      } else if (d) {
+        box.innerHTML = `<div class="row"><b style="color:var(--income-ink)">Cal apartar</b><b class="big2">${fmt0(need)} / mes</b></div><div class="s13">Per arribar-hi al ${MONTHS[ymIso(d + '-01') % 12]}. <button type="button" class="linkbtn" id="geUse">Posar ${fmt0(sug)} cada mes</button></div>`;
+      } else box.innerHTML = '<span class="muted s13">Digueu quant hi voleu apartar cada mes, o deixeu-ho buit i hi aparteu quan vulgueu.</span>';
+      if ($('#geUse')) $('#geUse').onclick = () => { $('#geMonthly').value = String(sug); calc(); };
     };
     root.addEventListener('input', calc); calc();
     $$('.gemo-b', root).forEach(b => b.onclick = () => { st.emoji = b.dataset.e; $$('.gemo-b', root).forEach(x => x.classList.toggle('on', x === b)); });
@@ -836,53 +867,61 @@ function popGoalEdit(id) {
       const target = parseNum($('#geTarget').value), d = $('#geDate').value, mo = parseNum($('#geMonthly').value), name = $('#geName').value.trim();
       if (!name) return toast('Posa-li un nom');
       if (!(target > 0)) return toast('Escriu quant necessiteu');
-      const row = { name, emoji: st.emoji, color: st.color, target, target_date: d ? d + '-01' : null, monthly: !d && mo > 0 ? mo : null };
+      const row = { name, emoji: st.emoji, color: st.color, target, target_date: d ? d + '-01' : null, monthly: mo > 0 ? mo : null };
       if (g) {
         const { error } = await sb.from('goals').update(row).eq('id', id); if (error) return fail(error);
-        await reloadGoals().catch(fail); toast('Objectiu desat'); popGoal(id);
+        await reloadGoals().catch(fail); await runAutoGoals().catch(fail); toast('Objectiu desat'); popGoal(id);
       } else {
         const { data, error } = await sb.from('goals').insert({ ...row, sort: S.goals.length }).select().single(); if (error) return fail(error);
         const init = parseNum($('#geInit').value);
-        if (init > 0) { const r = await sb.from('goal_moves').insert({ goal_id: data.id, date: todayISO(), amount: init, note: 'El que ja hi teníeu' }); if (r.error) fail(r.error); }
-        await reloadGoals().catch(fail); toast('Objectiu creat'); closePop();
+        if (init > 0) { const r = await sb.from('goal_moves').insert({ goal_id: data.id, date: todayISO(), amount: init, note: 'El que ja hi teníeu', kind: 'manual' }); if (r.error) fail(r.error); }
+        await reloadGoals().catch(fail); await runAutoGoals().catch(fail);
+        toast(mo > 0 ? `Objectiu creat. Aquest mes ja s'hi han apartat ${fmt0(Math.min(mo, target))}` : 'Objectiu creat'); closePop();
       }
     };
   } });
 }
 
-function popSplit() {
-  const sp = splitInfo(), goals = activeGoals().filter(g => goalLeft(g) > 0);
-  const base = Math.max(0, Math.round(sp.sav));
-  // proposta: el que cal a cada objectiu, sense passar de l'estalvi del mes
-  let rest = base; const val = {};
-  goals.forEach(g => { const v = Math.max(0, Math.min(Math.round(goalNeed(g)), Math.round(goalLeft(g)), rest)); val[g.id] = v; rest -= v; });
-  const maxOf = g => Math.max(1, Math.min(Math.round(goalLeft(g)), Math.max(base, Math.round(goalNeed(g)))));
-  openPop({ title: sp.has ? `Al ${MONTHS[sp.m]} heu estalviat ${fmt0(sp.sav)}` : "Repartir l'estalvi", sub: 'Els diners es queden a la compte; només els aparteu.', wide: false, onClose: route, render: () => `
-    ${goals.length ? goals.map(g => `<div class="gsl"><div class="row"><b>${g.emoji} ${esc(g.name)}</b><span class="amt" id="gv${g.id}">${fmt0(val[g.id])}</span></div>
-      <input type="range" min="0" max="${maxOf(g)}" step="5" value="${val[g.id]}" data-g="${g.id}" style="--c:${g.color}" aria-label="${esc(g.name)}">
-      <div class="muted s12">${goalNeed(g) ? 'suggerit ' + fmt0(goalNeed(g)) + ' · ' : ''}falten ${fmt0(goalLeft(g))}</div></div>`).join('')
-      : '<div class="empty">Tots els objectius estan complets.</div>'}
-    <div class="card gfree"><div class="row"><b>Queda lliure</b><span class="amt" id="gFree"></span></div></div>
-    <div class="actions"><button class="btn ghost" id="gsNo">Ara no</button><span class="sp"></span><button class="btn primary" id="gsOk"></button></div>`,
+// sliders per repartir una quantitat entre objectius
+function sliderPop({ title, sub, total, rows, okLbl, note, kind, sign, freeLbl, key }) {
+  const val = {}; rows.forEach(r => val[r.g.id] = r.def);
+  openPop({ title, sub, wide: false, onClose: route, render: () => `
+    ${rows.map(r => `<div class="gsl"><div class="row"><b>${r.g.emoji} ${esc(r.g.name)}</b><span class="amt" id="gv${r.g.id}">${fmt0(val[r.g.id])}</span></div>
+      <input type="range" min="0" max="${Math.max(1, Math.round(r.max))}" step="1" value="${val[r.g.id]}" data-g="${r.g.id}" style="--c:${r.g.color}" aria-label="${esc(r.g.name)}">
+      <div class="muted s12">${r.hint}</div></div>`).join('')}
+    <div class="card gfree"><div class="row"><b>${freeLbl}</b><span class="amt" id="gFree"></span></div></div>
+    <div class="actions"><button class="btn ghost" id="gsNo">No</button><span class="sp"></span><button class="btn primary" id="gsOk"></button></div>`,
   after: root => {
-    const upd = () => {
-      const tot = sum(Object.values(val));
-      $('#gFree').textContent = fmt0(base - tot); $('#gFree').style.color = base - tot < 0 ? 'var(--bad)' : '';
-      $('#gsOk').textContent = tot ? `Apartar ${fmt0(tot)}` : 'Apartar';
-      $$('input[type=range]', root).forEach(r => r.style.setProperty('--p', (r.value / r.max * 100) + '%'));
-    };
+    const upd = () => { const tot = sum(Object.values(val)); $('#gFree').textContent = fmt0(total - tot); $('#gFree').style.color = total - tot < -0.5 ? 'var(--bad)' : ''; $('#gsOk').textContent = `${okLbl} ${fmt0(tot)}`; $$('input[type=range]', root).forEach(r => r.style.setProperty('--p', (r.value / r.max * 100) + '%')); };
     $$('input[type=range]', root).forEach(r => r.oninput = () => { val[r.dataset.g] = Number(r.value); $('#gv' + r.dataset.g).textContent = fmt0(val[r.dataset.g]); upd(); });
     upd();
-    $('#gsNo', root).onclick = async () => { await saveSplitKey(sp.key); closePop(); };
+    $('#gsNo', root).onclick = async () => { await saveSplitKey(key); closePop(); };
     $('#gsOk', root).onclick = async () => {
-      const rows = goals.filter(g => val[g.id] > 0).map(g => ({ goal_id: g.id, date: todayISO(), amount: val[g.id], note: `Estalvi de ${MONTHS[sp.m]}` }));
-      if (rows.length) { const { error } = await sb.from('goal_moves').insert(rows); if (error) return fail(error); }
-      await saveSplitKey(sp.key); await reloadGoals().catch(fail);
-      toast(rows.length ? `Apartats ${fmt0(sum(rows, r => r.amount))}` : 'Fet');
-      const doneNow = goals.find(g => goalSaved(g) >= g.target);
-      if (doneNow) popGoalDone(doneNow.id); else closePop();
+      if (sum(Object.values(val)) > total + 0.5) return toast(`No pot passar de ${fmt0(total)}`);
+      const ins = rows.filter(r => val[r.g.id] > 0).map(r => ({ goal_id: r.g.id, date: todayISO(), amount: sign * val[r.g.id], note, kind }));
+      if (ins.length) { const { error } = await sb.from('goal_moves').insert(ins); if (error) return fail(error); }
+      await saveSplitKey(key); await reloadGoals().catch(fail);
+      toast(ins.length ? `${okLbl} ${fmt0(sum(ins, r => Math.abs(r.amount)))}` : 'Fet');
+      const doneNow = sign > 0 && rows.find(r => goalSaved(r.g) >= r.g.target && val[r.g.id] > 0);
+      if (doneNow) popGoalDone(doneNow.g.id); else closePop();
     };
   } });
+}
+// ha sobrat pressupost: posar-lo també als objectius (per defecte, tot al primer que no està complet)
+function popLeftover(r) {
+  const goals = activeGoals().filter(g => goalLeft(g) > 0), total = Math.round(r.diff);
+  let rest = total;
+  const rows = goals.map(g => { const max = Math.min(total, Math.round(goalLeft(g))), def = Math.min(max, rest); rest -= def; return { g, max, def, hint: `falten ${fmt0(goalLeft(g))}` }; });
+  sliderPop({ title: `Al ${MONTHS[r.m]} us han sobrat ${fmt0(r.diff)}`, sub: `Pressupost ${fmt0(r.budget)} · gastat ${fmt0(r.spent)}. Ho podeu posar també als objectius.`, total, rows,
+    okLbl: 'Apartar', note: `Sobrant del pressupost de ${MONTHS[r.m]}`, kind: 'extra', sign: 1, freeLbl: 'Queda disponible', key: r.key });
+}
+// us heu passat del pressupost: recuperar part del que aquest mes ha anat als objectius
+function popRegularize(r) {
+  const over = Math.round(-r.diff), take = Math.min(over, Math.round(r.autoTot));
+  let rest = take;
+  const rows = r.autos.map((a, i) => { const def = i === r.autos.length - 1 ? Math.min(Math.round(a.v), rest) : Math.min(Math.round(a.v), Math.round(take * a.v / r.autoTot)); rest -= def; return { g: a.g, max: Math.round(a.v), def, hint: `aquest mes s'hi han apartat ${fmt0(a.v)}` }; });
+  sliderPop({ title: `Al ${MONTHS[r.m]} us vau passar ${fmt0(over)}`, sub: `Pressupost ${fmt0(r.budget)} · gastat ${fmt0(r.spent)}. Podeu tornar a la compte el que aquest mes havia anat als objectius.`, total: over, rows,
+    okLbl: 'Regularitzar', note: `Regularització del pressupost de ${MONTHS[r.m]}`, kind: 'regul', sign: -1, freeLbl: 'Quedarà sense cobrir', key: r.key });
 }
 
 /* ---------- DESPESES / INGRESSOS ---------- */

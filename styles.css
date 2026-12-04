@@ -773,3 +773,26 @@ dialog form.gedit { padding: 0; gap: 12px; }
 .gsl input[type=range] { border: 0; padding: 0; min-height: 28px; border-radius: 0; outline: none; }
 .gsl input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px var(--primary-soft); }
 @media (max-width: 899px) { .gedit .grid2 { grid-template-columns: minmax(0, 1fr); } }
+
+/* ===== Objectius v2 ===== */
+.gsub { color: var(--hero-ink); margin: -8px 0 12px; }
+.gbanner.over { background: #fef2f2; border-color: #fecaca; }
+.linkbtn { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; color: var(--primary); text-decoration: underline; cursor: pointer; }
+.gres-wrap { margin: 12px 0; }
+.gresum { display: block; color: inherit; text-decoration: none; }
+.gresum h3 { display: flex; justify-content: space-between; align-items: baseline; }
+.gresum h3 small { color: var(--primary); font-weight: 600; }
+.gres-top { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.gres-v { font-size: 26px; font-weight: 800; letter-spacing: -.01em; } .gres-v2 { font-size: 18px; font-weight: 700; }
+.gresum .li .row { display: flex; justify-content: space-between; gap: 8px; }
+.gresum .bar { margin-top: 6px; }
+.gres-alert { margin-top: 10px; border-radius: 12px; padding: 10px 12px; font-size: 13px; font-weight: 700; }
+.gres-alert.left { background: #ecfdf3; color: var(--good); } .gres-alert.over { background: #fef2f2; color: var(--bad); }
+@media (min-width: 900px) {
+  .gres-wrap { margin: 16px 0; }
+  .gresum { border-radius: 24px; padding: 24px; display: grid; grid-template-columns: 240px minmax(0, 1fr); column-gap: 32px; }
+  .gresum h3 { grid-column: 1 / -1; }
+  .gresum .gres-top { flex-direction: column; justify-content: flex-start; grid-row: 2 / span 5; }
+  .gresum .gres-top > div { text-align: left !important; }
+  .gresum .gres-alert { grid-column: 2; }
+}
