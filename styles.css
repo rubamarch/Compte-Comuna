@@ -901,3 +901,12 @@ label.tp-row { flex-direction: row; align-items: center; gap: 12px; padding: 10p
 .pdfrow .btn { flex: none; }
 .backlink { border: 0; background: none; padding: 4px 0; margin: 0 0 6px; font: inherit; font-weight: 700; font-size: 14px; color: var(--primary); cursor: pointer; }
 @media (min-width: 900px) { .fc-hero .big { font-size: 32px; } }
+
+/* ---- categories arxivades ---- */
+.cfg-row .cbtns { display: flex; gap: 4px; align-items: center; }
+.carch { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; }
+.carch summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--text-2); }
+.carch .carow { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.carch .carow .pill { flex: 1; min-width: 0; }
+.cfg-row .ai { display: none; }
+@media (max-width: 899px) { .cfg-row .al { display: none; } .cfg-row .ai { display: block; } .cfg-row .cbtns { gap: 0; } }

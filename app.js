@@ -48,6 +48,13 @@ const memById = id => S.members.find(m => m.id === id);
 const catName = id => catById(id)?.name || 'Sense categoria';
 const catColor = id => catById(id)?.color || '#999999';
 const catsOf = kind => S.cats.filter(c => c.kind === kind && !c.archived).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
+// totes, també les arxivades (per als informes i l'històric): les arxivades van al final
+const catsAll = kind => S.cats.filter(c => c.kind === kind).sort((a, b) => a.archived - b.archived || a.sort - b.sort || a.name.localeCompare(b.name));
+const catsArch = kind => S.cats.filter(c => (!kind || c.kind === kind) && c.archived).sort((a, b) => a.name.localeCompare(b.name));
+// opcions de filtre amb les categories arxivades (en un grup a part)
+const archOpts = (kinds, sel) => { const l = [].concat(...[].concat(kinds).map(k => catsArch(k))); return l.length ? `<optgroup label="Arxivades">${l.map(c => `<option value="${c.id}" ${String(c.id) === String(sel) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>` : ''; };
+// opció per a un moviment que encara té una categoria arxivada
+const archSel = sel => { const c = catById(sel); return c && c.archived ? `<option value="${c.id}" selected>${esc(c.name)} (arxivada)</option>` : ''; };
 const yearTx = (y = S.year) => S.tx.filter(t => t.date.startsWith(y + '-'));
 const monthTx = (y, m) => S.tx.filter(t => t.date.startsWith(`${y}-${pad(m + 1)}-`));
 const monthsElapsed = y => { const n = new Date(); return y < n.getFullYear() ? 12 : y > n.getFullYear() ? 0 : n.getMonth() + 1; };
@@ -410,7 +417,8 @@ function donutHTML(rows, center) {
 function chips2x2(a, b, c, d) { return `<div class="ichips quad">${a}${b}${c}${d}</div>`; }
 function chipHTML(l, v, s = '', cls = '') { return `<div class="ichip ${cls}"><div class="l">${l}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`; }
 function catRows(expL, nm) {
-  const groups = catsOf('expense').map(c => ({ id: c.id, name: c.name, color: c.color, budget: Number(c.budget) || 0 }))
+  const kind = 'expense';
+  const groups = catsAll(kind).map(c => ({ id: c.id, name: c.name, color: c.color, budget: c.archived ? 0 : Number(c.budget) || 0 }))
     .concat([{ id: null, name: 'Sense categoria', color: '#94a3b8', budget: 0 }]);
   return groups.map(g => {
     const l = expL.filter(t => g.id === null ? !catById(t.category_id) : t.category_id === g.id);
@@ -1422,7 +1430,7 @@ function viewList(kind) {
   const fixed = sum(list.filter(t => t.is_fixed), t => t.amount);
   const periodLbl = F.m === 'all' ? y : MONTHS[F.m] + ' ' + y;
   const memberKPIs = S.members.map(m => [m, sum(list.filter(t => t.member_id === m.id), t => t.amount)]);
-  const fieldsHTML = `      <label>Categoria<select id="fC"><option value="all">Totes</option>${catsOf(kind).map(c => `<option value="${c.id}" ${String(c.id) === F.c ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="none" ${F.c === 'none' ? 'selected' : ''}>Sense categoria</option></select></label>
+  const fieldsHTML = `      <label>Categoria<select id="fC"><option value="all">Totes</option>${catsOf(kind).map(c => `<option value="${c.id}" ${String(c.id) === F.c ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}${archOpts(kind, F.c)}<option value="none" ${F.c === 'none' ? 'selected' : ''}>Sense categoria</option></select></label>
       <label>Persona<select id="fP"><option value="all">Totes</option>${S.members.map(m => `<option value="${m.id}" ${String(m.id) === F.p ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}<option value="none" ${F.p === 'none' ? 'selected' : ''}>Comunes</option></select></label>
       <label>Descripció<input type="search" id="fQ" placeholder="p. ex. Mercadona" value="${esc(F.q)}"></label>
 `;
@@ -1508,7 +1516,7 @@ function annualHTML(y) {
     </tbody><tfoot><tr><td>Total</td><td class="r">${fmt0(sum(annual, r => r.a))}</td><td class="r">${fmt0(sum(annual, r => r.b))}</td><td class="r">${fmt0(sum(annual, r => r.s))}</td><td class="hide-sm"></td></tr></tfoot></table></div></div>`;
 }
 function catMonthHTML(y) {
-  const catMonth = catsOf('expense').filter(c => !c.return_member_id).map(c => ({ c, v: MONTHS.map((_, i) => sum(monthTx(y, i).filter(t => t.kind === 'expense' && t.category_id === c.id), t => t.amount)) })).filter(r => r.v.some(Boolean));
+  const catMonth = catsAll('expense').filter(c => !c.return_member_id).map(c => ({ c, v: MONTHS.map((_, i) => sum(monthTx(y, i).filter(t => t.kind === 'expense' && t.category_id === c.id), t => t.amount)) })).filter(r => r.v.some(Boolean));
   const unc = MONTHS.map((_, i) => sum(monthTx(y, i).filter(t => t.kind === 'expense' && !catById(t.category_id)), t => t.amount));
   if (unc.some(Boolean)) catMonth.push({ c: { name: 'Sense categoria', color: '#94a3b8' }, v: unc });
   const maxCell = Math.max(1, ...catMonth.flatMap(r => r.v));
@@ -1523,7 +1531,7 @@ function catMonthHTML(y) {
 function budgetCardHTML(y, m) {
   const exp = monthTx(y, m).filter(t => t.kind === 'expense'), te = sum(exp, t => t.amount);
   const spentBy = new Map(); exp.forEach(t => spentBy.set(t.category_id, (spentBy.get(t.category_id) || 0) + t.amount));
-  const bRows = catsOf('expense').filter(c => !c.return_member_id && (c.budget || spentBy.get(c.id))).map(c => ({ c, spent: spentBy.get(c.id) || 0, budget: Number(c.budget) || 0 }))
+  const bRows = catsAll('expense').filter(c => !c.return_member_id && ((c.budget && !c.archived) || spentBy.get(c.id))).map(c => ({ c, spent: spentBy.get(c.id) || 0, budget: c.archived ? 0 : Number(c.budget) || 0 }))
     .sort((a, b) => b.spent - a.spent || b.budget - a.budget);
   const totBudget = sum(catsOf('expense'), c => c.budget);
   return `<div class="card tap" id="budgetCard" role="button" tabindex="0" aria-label="Pressupost per categoria. Obrir el detall"><h3>Pressupost per categoria ${totBudget ? `<small>${fmt0(te)} / ${fmt0(totBudget)}</small>` : ''}</h3>
@@ -1551,9 +1559,9 @@ function contribCardHTML(y, m) {
 function popBudget(y, m) {
   openPop({ title: 'Pressupost de ' + MONTHS[m], sub: String(y), render: () => {
     const exp = monthTx(y, m).filter(t => t.kind === 'expense');
-    const rows = catsOf('expense').filter(c => !c.return_member_id).map(c => {
+    const rows = catsAll('expense').filter(c => !c.return_member_id).map(c => {
       const l = exp.filter(t => t.category_id === c.id);
-      return { c, l, spent: sum(l, t => t.amount), n: l.length, b: Number(c.budget) || 0 };
+      return { c, l, spent: sum(l, t => t.amount), n: l.length, b: c.archived ? 0 : Number(c.budget) || 0 };
     });
     const noneL = exp.filter(t => !catById(t.category_id)), none = sum(noneL, t => t.amount);
     const withB = rows.filter(r => r.b).sort((a, b) => b.spent - a.spent || b.b - a.b), noB = rows.filter(r => !r.b && r.spent).sort((a, b) => b.spent - a.spent);
@@ -1636,11 +1644,11 @@ function viewMoves() {
   const nF = (F.k !== 'all') + (F.m !== 'all') + (F.c !== 'all') + (F.p !== 'all') + (!!F.q);
   const inc = sum(list.filter(t => t.kind === 'income'), t => t.amount), exp = sum(list.filter(t => t.kind === 'expense'), t => t.amount);
   const shown = list.slice(0, F.n);
-  const catOpts = (kind, sel) => catsOf(kind).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + `<option value="" ${catById(sel) ? '' : 'selected'}>Sense categoria</option>`;
+  const catOpts = (kind, sel) => archSel(sel) + catsOf(kind).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + `<option value="" ${catById(sel) ? '' : 'selected'}>Sense categoria</option>`;
   const memOpts = sel => '<option value="">Comunes</option>' + S.members.map(m => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
   let lastDate = '';
   const mvFieldsHTML = `      <label>Tipus<select id="mvK"><option value="all">Tots</option><option value="expense" ${F.k === 'expense' ? 'selected' : ''}>Despeses</option><option value="income" ${F.k === 'income' ? 'selected' : ''}>Ingressos</option></select></label>
-      <label>Categoria<select id="mvC"><option value="all">Totes</option>${[['expense', 'Despeses'], ['income', 'Ingressos']].filter(([k]) => F.k === 'all' || F.k === k).map(([k, n]) => `<optgroup label="${n}">${catsOf(k).map(c => `<option value="${c.id}" ${String(c.id) === F.c ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`).join('')}<option value="none" ${F.c === 'none' ? 'selected' : ''}>Sense categoria</option></select></label>
+      <label>Categoria<select id="mvC"><option value="all">Totes</option>${[['expense', 'Despeses'], ['income', 'Ingressos']].filter(([k]) => F.k === 'all' || F.k === k).map(([k, n]) => `<optgroup label="${n}">${catsOf(k).map(c => `<option value="${c.id}" ${String(c.id) === F.c ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`).join('')}${archOpts(F.k === 'all' ? ['expense', 'income'] : F.k, F.c)}<option value="none" ${F.c === 'none' ? 'selected' : ''}>Sense categoria</option></select></label>
       <label>Persona<select id="mvP"><option value="all">Totes</option>${S.members.map(m => `<option value="${m.id}" ${String(m.id) === F.p ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}<option value="none" ${F.p === 'none' ? 'selected' : ''}>Comunes</option></select></label>
       <label>Descripció<input type="search" id="mvQ" placeholder="p. ex. Mercadona" value="${esc(F.q)}"></label>
 `;
@@ -1755,6 +1763,7 @@ function openTx(t, kind) {
   $('#txAmount').value = t ? String(t.amount).replace('.', ',') : '';
   $('#txDesc').value = t?.description || '';
   $('#txNotes').value = t?.notes || '';
+  if (t && catById(t.category_id)?.archived) $('#txCat').insertAdjacentHTML('afterbegin', archSel(t.category_id));
   $('#txCat').value = t ? (t.category_id ?? '') : (catsOf(dKind)[0]?.id ?? '');
   $('#txMember').value = t ? (t.member_id ?? '') : (dKind === 'income' && S.me ? S.me.id : '');
   $('#txFixed').checked = t ? t.is_fixed : !!catById(Number($('#txCat').value))?.is_fixed;
@@ -1811,7 +1820,7 @@ let IMP = null;
 function matchRule(desc, kind) {
   const d = norm(desc);
   return [...S.rules].sort((a, b) => norm(b.pattern).length - norm(a.pattern).length)
-    .find(r => r.pattern && d.includes(norm(r.pattern)) && (!kind || catById(r.category_id)?.kind === kind));
+    .find(r => r.pattern && d.includes(norm(r.pattern)) && !catById(r.category_id)?.archived && (!kind || catById(r.category_id)?.kind === kind));
 }
 function guessCols(header) {
   const h = header.map(x => norm(x).replace(/\s+/g, ' ').trim());
@@ -1928,7 +1937,7 @@ function buildPreview() {
     if (first.saldo != null) opening = { date: first.date, value: Math.round((first.saldo - first.signedAmt) * 100) / 100 };
   }
   IMP.opening = opening;
-  const optCats = (kind, sel) => catsOf(kind).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + `<option value="" ${sel == null ? 'selected' : ''}>Sense categoria</option>`;
+  const optCats = (kind, sel) => archSel(sel) + catsOf(kind).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + `<option value="" ${sel == null ? 'selected' : ''}>Sense categoria</option>`;
   const optMem = sel => '<option value="">—</option>' + S.members.map(m => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
   $('#impPrev').innerHTML = `
   <div class="card" style="margin-top:16px"><h3>2. Revisa i classifica ${rows.length - nNew ? `<small>${rows.length - nNew} ja importats</small>` : ''}</h3>
@@ -1989,9 +1998,10 @@ function catEditorHTML(kind) {
       <input value="${esc(c.name)}" data-f="name" aria-label="Nom">
       ${kind === 'expense' ? `<input type="text" inputmode="decimal" placeholder="Pressupost/mes" value="${c.budget ?? ''}" data-f="budget" aria-label="Pressupost mensual de ${esc(c.name)}">
       <label class="fx"><input type="checkbox" data-f="is_fixed" ${c.is_fixed ? 'checked' : ''}> fixa</label>` : ''}
-      <button class="btn ghost sm danger" data-del="${c.id}" aria-label="Esborrar ${esc(c.name)}">✕</button>
+      <span class="cbtns"><button class="btn ghost sm" data-arch="${c.id}" title="Arxivar: deixar de fer-la servir. Els moviments antics la conserven." aria-label="Arxivar ${esc(c.name)}"><span class="al">Arxivar</span><svg class="ai" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12v3H2zM3 6.5v6.5h10V6.5M6.5 9h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg></button><button class="btn ghost sm danger" data-del="${c.id}" aria-label="Esborrar ${esc(c.name)}">✕</button></span>
     </div>`).join('')}</div>
-  <div class="form-inline" style="margin-top:16px"><label>Nova categoria<input id="newCat" placeholder="Nom"></label><button class="btn" id="addCat">Afegir</button></div>`;
+  <div class="form-inline" style="margin-top:16px"><label>Nova categoria<input id="newCat" placeholder="Nom"></label><button class="btn" id="addCat">Afegir</button></div>
+  ${catsArch(kind).length ? `<details class="carch"><summary>Arxivades (${catsArch(kind).length})</summary><p class="muted s13">Ja no surten per triar ni al pressupost, però els moviments antics les conserven i surten als informes dels anys que es van fer servir.</p>${catsArch(kind).map(c => { const n = S.tx.filter(t => rawOf(t).category_id === c.id).length; return `<div class="carow"><span class="pill"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</span><span class="muted s13">${n} moviments</span><button class="btn ghost sm" data-unarch="${c.id}">Recuperar</button></div>`; }).join('')}</details>` : ''}`;
 }
 function bindCatEditor(root, kind, redraw) {
   $$('[data-cat]', root).forEach(row => {
@@ -2005,6 +2015,13 @@ function bindCatEditor(root, kind, redraw) {
       Object.assign(catById(id), { [f]: v }); toast('Desat');
       if ((f === 'budget' || f === 'color') && $('.bsplit', root)) $('.bsplit', root).outerHTML = budgetSplitHTML();
     }));
+  });
+  $$('[data-arch], [data-unarch]', root).forEach(b => b.onclick = async () => {
+    const id = Number(b.dataset.arch || b.dataset.unarch), arch = !!b.dataset.arch;
+    if (arch && !confirm(`Arxivar "${catName(id)}"?\nJa no sortirà per triar, però els moviments que ja la tenen la conserven.`)) return;
+    const { error } = await sb.from('categories').update({ archived: arch }).eq('id', id);
+    if (error) return fail(error);
+    catById(id).archived = arch; toast(arch ? 'Categoria arxivada' : 'Categoria recuperada'); redraw();
   });
   $$('[data-del]', root).forEach(b => b.onclick = async () => {
     const id = Number(b.dataset.del), n = S.tx.filter(t => t.category_id === id).length;
@@ -2065,7 +2082,7 @@ function rulesListHTML() {
   }
   const groups = new Map();
   S.rules.forEach(r => { const k = catById(r.category_id) ? r.category_id : 0; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
-  const order = [...catsOf('expense'), ...catsOf('income')].map(c => c.id).filter(id => groups.has(id)).concat(groups.has(0) ? [0] : []);
+  const order = [...catsAll('expense'), ...catsAll('income')].map(c => c.id).filter(id => groups.has(id)).concat(groups.has(0) ? [0] : []);
   return order.map(id => {
     const list = groups.get(id).sort((a, b) => a.pattern.localeCompare(b.pattern));
     return `<details class="rgroup" data-g="${id}" ${list.some(r => r.id === S.ruleEdit) ? 'open' : ''}><summary><span class="pill"><span class="dot" style="background:${id ? catColor(id) : '#94a3b8'}"></span>${esc(id ? catName(id) : 'Sense categoria')}</span><span class="muted">${list.length}</span></summary>
