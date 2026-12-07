@@ -1621,24 +1621,26 @@ async function learnCategory(t, catId) {
 }
 
 /* ---------- TOTS ELS MOVIMENTS ---------- */
-S.mv = { k: 'all', m: 'all', p: 'all', q: '', n: 80, open: null, showF: false, pend: false };
+S.mv = { k: 'all', m: 'all', c: 'all', p: 'all', q: '', n: 80, open: null, showF: false, pend: false };
 const isPending = t => !catById(rawOf(t).category_id);
 function viewMoves() {
   const F = S.mv, y = S.year;
   let list = yearTx(y);
   if (F.k !== 'all') list = list.filter(t => t.kind === F.k);
   if (F.m !== 'all') list = list.filter(t => Number(t.date.slice(5, 7)) - 1 === Number(F.m));
+  if (F.c !== 'all') list = list.filter(t => F.c === 'none' ? !catById(rawOf(t).category_id) : String(rawOf(t).category_id) === F.c);
   if (F.p !== 'all') list = list.filter(t => String(t.member_id ?? 'none') === F.p);
   if (F.q) { const q = norm(F.q); list = list.filter(t => norm(t.description + ' ' + (t.notes || '') + ' ' + catName(t.category_id)).includes(q)); }
   const nPend = list.filter(isPending).length;
   if (F.pend) list = list.filter(isPending);
-  const nF = (F.k !== 'all') + (F.m !== 'all') + (F.p !== 'all') + (!!F.q);
+  const nF = (F.k !== 'all') + (F.m !== 'all') + (F.c !== 'all') + (F.p !== 'all') + (!!F.q);
   const inc = sum(list.filter(t => t.kind === 'income'), t => t.amount), exp = sum(list.filter(t => t.kind === 'expense'), t => t.amount);
   const shown = list.slice(0, F.n);
   const catOpts = (kind, sel) => catsOf(kind).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + `<option value="" ${catById(sel) ? '' : 'selected'}>Sense categoria</option>`;
   const memOpts = sel => '<option value="">Comunes</option>' + S.members.map(m => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
   let lastDate = '';
   const mvFieldsHTML = `      <label>Tipus<select id="mvK"><option value="all">Tots</option><option value="expense" ${F.k === 'expense' ? 'selected' : ''}>Despeses</option><option value="income" ${F.k === 'income' ? 'selected' : ''}>Ingressos</option></select></label>
+      <label>Categoria<select id="mvC"><option value="all">Totes</option>${[['expense', 'Despeses'], ['income', 'Ingressos']].filter(([k]) => F.k === 'all' || F.k === k).map(([k, n]) => `<optgroup label="${n}">${catsOf(k).map(c => `<option value="${c.id}" ${String(c.id) === F.c ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`).join('')}<option value="none" ${F.c === 'none' ? 'selected' : ''}>Sense categoria</option></select></label>
       <label>Persona<select id="mvP"><option value="all">Totes</option>${S.members.map(m => `<option value="${m.id}" ${String(m.id) === F.p ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}<option value="none" ${F.p === 'none' ? 'selected' : ''}>Comunes</option></select></label>
       <label>Descripció<input type="search" id="mvQ" placeholder="p. ex. Mercadona" value="${esc(F.q)}"></label>
 `;
@@ -1698,9 +1700,10 @@ function viewMoves() {
   const upd = () => { F.n = 80; F.open = null; route(); };
   $('#mvM').onchange = e => { F.m = e.target.value; upd(); };
   if ($('#mvFBtn')) $('#mvFBtn').onclick = () => { F.showF = !F.showF; route(); };
-  $('#mvK').onchange = e => { F.k = e.target.value; upd(); };
+  $('#mvK').onchange = e => { F.k = e.target.value; if (F.c !== 'all' && F.c !== 'none' && catById(Number(F.c))?.kind !== F.k && F.k !== 'all') F.c = 'all'; upd(); };
+  $('#mvC').onchange = e => { F.c = e.target.value; F.n = 80; F.open = null; upd(); };
   $('#mvP').onchange = e => { F.p = e.target.value; upd(); };
-  if ($('#mvClear')) $('#mvClear').onclick = () => { F.k = 'all'; F.p = 'all'; F.q = ''; F.m = 'all'; upd(); };
+  if ($('#mvClear')) $('#mvClear').onclick = () => { F.k = 'all'; F.c = 'all'; F.p = 'all'; F.q = ''; F.m = 'all'; upd(); };
   let qt; $('#mvQ').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; upd(); setTimeout(() => { const i = $('#mvQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 300); };
   if ($('#mvPend')) $('#mvPend').onclick = () => { F.pend = !F.pend; F.n = 80; F.open = null; route(); };
   if ($('#mvMore')) $('#mvMore').onclick = () => { F.n += 80; const y0 = scrollY; route(); scrollTo(0, y0); };
