@@ -47,14 +47,28 @@ const catById = id => S.cats.find(c => c.id === id);
 const memById = id => S.members.find(m => m.id === id);
 const catName = id => catById(id)?.name || 'Sense categoria';
 const catColor = id => catById(id)?.color || '#999999';
-const catsOf = kind => S.cats.filter(c => c.kind === kind && !c.archived).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
+/* ---------- categories per any ----------
+   Cada categoria té l'any des del qual val (c.year). Un any fa servir el joc de categories que va
+   començar aquell any o, si no en té, el de l'últim any anterior que en té. Així, quan comença un any
+   es poden fer categories noves sense tocar les dels anys anteriors. */
+const setYears = () => [...new Set(S.cats.map(c => c.year || 0))].sort((a, b) => a - b);
+function setOf(y) { const ys = setYears(); let r = ys[0]; for (const v of ys) if (v <= y) r = v; return r ?? y; }
+const ownSet = y => setYears().includes(y);
+const inSet = (c, y = S.year) => !!c && (c.year || 0) === setOf(y);
+const yearOfDate = d => Number(String(d || todayISO()).slice(0, 4));
+// nom del període d'un joc: "2024–2026" o "des de 2027"
+function setName(y) { const s0 = setOf(y), n = setYears().find(v => v > s0); return n ? (n - 1 === s0 ? String(s0) : `${s0}–${n - 1}`) : `des de ${s0}`; }
+// la mateixa categoria (pel nom) dins del joc d'un altre any
+const sameIn = (c, y) => !c ? null : inSet(c, y) ? c : S.cats.find(x => x.kind === c.kind && !x.archived && inSet(x, y) && norm(x.name).trim() === norm(c.name).trim()) || null;
+const catLabel = id => { const c = catById(id); return c && !inSet(c) ? `${c.name} (${setName(c.year)})` : catName(id); };
+const catsOf = (kind, y = S.year) => S.cats.filter(c => c.kind === kind && !c.archived && inSet(c, y)).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
 // totes, també les arxivades (per als informes i l'històric): les arxivades van al final
-const catsAll = kind => S.cats.filter(c => c.kind === kind).sort((a, b) => a.archived - b.archived || a.sort - b.sort || a.name.localeCompare(b.name));
-const catsArch = kind => S.cats.filter(c => (!kind || c.kind === kind) && c.archived).sort((a, b) => a.name.localeCompare(b.name));
+const catsAll = (kind, y = S.year) => { const used = new Set(S.tx.filter(t => t.date.startsWith(y + '-')).map(t => rawOf(t).category_id)); return S.cats.filter(c => c.kind === kind && (inSet(c, y) || used.has(c.id))).sort((a, b) => a.archived - b.archived || a.sort - b.sort || a.name.localeCompare(b.name)); };
+const catsArch = (kind, y = S.year) => S.cats.filter(c => (!kind || c.kind === kind) && c.archived && inSet(c, y)).sort((a, b) => a.name.localeCompare(b.name));
 // opcions de filtre amb les categories arxivades (en un grup a part)
 const archOpts = (kinds, sel) => { const l = [].concat(...[].concat(kinds).map(k => catsArch(k))); return l.length ? `<optgroup label="Arxivades">${l.map(c => `<option value="${c.id}" ${String(c.id) === String(sel) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>` : ''; };
 // opció per a un moviment que encara té una categoria arxivada
-const archSel = sel => { const c = catById(sel); return c && c.archived ? `<option value="${c.id}" selected>${esc(c.name)} (arxivada)</option>` : ''; };
+const archSel = (sel, y = S.year) => { const c = catById(sel); return c && (c.archived || !inSet(c, y)) ? `<option value="${c.id}" selected>${esc(c.name)} (${c.archived ? 'arxivada' : setName(c.year)})</option>` : ''; };
 const yearTx = (y = S.year) => S.tx.filter(t => t.date.startsWith(y + '-'));
 const monthTx = (y, m) => S.tx.filter(t => t.date.startsWith(`${y}-${pad(m + 1)}-`));
 const monthsElapsed = y => { const n = new Date(); return y < n.getFullYear() ? 12 : y > n.getFullYear() ? 0 : n.getMonth() + 1; };
@@ -122,6 +136,7 @@ async function loadAll() {
 function fillYears() {
   const years = new Set([new Date().getFullYear(), Number(S.settings.opening_date.slice(0, 4)), S.year]);
   S.tx.forEach(t => years.add(Number(t.date.slice(0, 4))));
+  setYears().forEach(y => { if (y) years.add(y); });
   const sel = $('#yearSel');
   sel.innerHTML = [...years].sort((a, b) => b - a).map(y => `<option ${y === S.year ? 'selected' : ''}>${y}</option>`).join('');
 }
@@ -144,7 +159,7 @@ async function enter(user) {
   S.user = user;
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
   $('#view').innerHTML = '<div class="empty">Carregant…</div>';
-  try { await loadAll(); } catch (e) { fail(e); }
+  try { await loadAll(); askNewYear(); } catch (e) { fail(e); }
   route();
 }
 $('#loginForm').addEventListener('submit', async e => {
@@ -160,7 +175,7 @@ $('#loginForm').addEventListener('submit', async e => {
   enter(data.user);
 });
 $('#logoutBtn').addEventListener('click', async () => { await sb.auth.signOut(); S.tx = []; showLogin(); });
-$('#yearSel').addEventListener('change', e => { S.year = Number(e.target.value); if (S.month > 11) S.month = 0; route(); });
+$('#yearSel').addEventListener('change', e => { S.year = Number(e.target.value); S.f.despeses.c = S.f.ingressos.c = 'all'; if (S.mv) S.mv.c = 'all'; if (S.month > 11) S.month = 0; route(); });
 
 /* ---------- charts ---------- */
 let charts = [];
@@ -418,10 +433,16 @@ function chips2x2(a, b, c, d) { return `<div class="ichips quad">${a}${b}${c}${d
 function chipHTML(l, v, s = '', cls = '') { return `<div class="ichip ${cls}"><div class="l">${l}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`; }
 function catRows(expL, nm) {
   const kind = 'expense';
-  const groups = catsAll(kind).map(c => ({ id: c.id, name: c.name, color: c.color, budget: c.archived ? 0 : Number(c.budget) || 0 }))
-    .concat([{ id: null, name: 'Sense categoria', color: '#94a3b8', budget: 0 }]);
+  // agrupa pel nom: una llista pot tenir moviments d'anys amb jocs de categories diferents
+  const byName = new Map();
+  S.cats.filter(c => c.kind === kind).sort((a, b) => inSet(b) - inSet(a)).forEach(c => {
+    const k = norm(c.name).trim();
+    if (!byName.has(k)) byName.set(k, { id: c.id, ids: new Set(), name: c.name, color: c.color, budget: c.archived || !inSet(c) ? 0 : Number(c.budget) || 0 });
+    byName.get(k).ids.add(c.id);
+  });
+  const groups = [...byName.values()].concat([{ id: null, ids: null, name: 'Sense categoria', color: '#94a3b8', budget: 0 }]);
   return groups.map(g => {
-    const l = expL.filter(t => g.id === null ? !catById(t.category_id) : t.category_id === g.id);
+    const l = expL.filter(t => g.id === null ? !catById(t.category_id) : g.ids.has(t.category_id));
     const v = sum(l, t => t.amount);
     return { ...g, v, n: l.length, avg: v / nm };
   }).filter(r => r.v).sort((a, b) => b.v - a.v);
@@ -700,7 +721,7 @@ async function runAutoGoals() {
 // revisió del mes tancat: pressupost total contra el que s'ha gastat
 function reviewInfo() {
   const now = ymOf(new Date()), ym = now - 1, y = Math.floor(ym / 12), m = ym % 12;
-  const budget = sum(catsOf('expense').filter(c => !c.return_member_id), c => c.budget);
+  const budget = sum(catsOf('expense', new Date().getFullYear()).filter(c => !c.return_member_id), c => c.budget);
   const mt = monthTx(y, m), spent = sum(mt.filter(t => t.kind === 'expense'), t => t.amount);
   const autos = activeGoals().map(g => ({ g, v: sum(goalMoves(g).filter(x => x.kind === 'auto' && ymIso(x.date) === now), x => x.amount) })).filter(r => r.v > 0);
   return { key: ymKey(ym), ym, m, y, budget, spent, diff: budget - spent, has: mt.length > 0, done: S.settings.goals_split === ymKey(ym), autos, autoTot: sum(autos, r => r.v) };
@@ -934,7 +955,7 @@ function popRegularize(r) {
 }
 
 /* ---------- PREVISIÓ DE FINAL DE MES ---------- */
-const expBudgetCats = () => catsOf('expense').filter(c => !c.return_member_id);
+const expBudgetCats = (y = new Date().getFullYear()) => catsOf('expense', y).filter(c => !c.return_member_id);
 // Previsió del mes en curs: el que ja s'ha gastat + el ritme de les variables + les fixes del mes passat que encara no han arribat
 function forecastInfo(y, m) {
   const now = new Date(), D = new Date(y, m + 1, 0).getDate(), d = Math.min(now.getDate(), D), left = D - d;
@@ -1272,7 +1293,7 @@ function monthReport(y, m) {
   const mt = monthTx(y, m), inc = mt.filter(t => t.kind === 'income'), exp = mt.filter(t => t.kind === 'expense');
   const pym = y * 12 + m - 1, pmt = monthTx(Math.floor(pym / 12), pym % 12);
   const ti = sum(inc, t => t.amount), te = sum(exp, t => t.amount);
-  const cats = expBudgetCats().map(c => ({ name: c.name, color: c.color, b: Number(c.budget) || 0, v: sum(exp.filter(t => t.category_id === c.id), t => t.amount) }));
+  const cats = expBudgetCats(y).map(c => ({ name: c.name, color: c.color, b: Number(c.budget) || 0, v: sum(exp.filter(t => t.category_id === c.id), t => t.amount) }));
   const none = sum(exp.filter(t => !catById(t.category_id)), t => t.amount);
   if (none) cats.push({ name: 'Sense categoria', color: '#94a3b8', b: 0, v: none });
   const end = lastDay(y, m);
@@ -1516,7 +1537,7 @@ function annualHTML(y) {
     </tbody><tfoot><tr><td>Total</td><td class="r">${fmt0(sum(annual, r => r.a))}</td><td class="r">${fmt0(sum(annual, r => r.b))}</td><td class="r">${fmt0(sum(annual, r => r.s))}</td><td class="hide-sm"></td></tr></tfoot></table></div></div>`;
 }
 function catMonthHTML(y) {
-  const catMonth = catsAll('expense').filter(c => !c.return_member_id).map(c => ({ c, v: MONTHS.map((_, i) => sum(monthTx(y, i).filter(t => t.kind === 'expense' && t.category_id === c.id), t => t.amount)) })).filter(r => r.v.some(Boolean));
+  const catMonth = catsAll('expense', y).filter(c => !c.return_member_id).map(c => ({ c, v: MONTHS.map((_, i) => sum(monthTx(y, i).filter(t => t.kind === 'expense' && t.category_id === c.id), t => t.amount)) })).filter(r => r.v.some(Boolean));
   const unc = MONTHS.map((_, i) => sum(monthTx(y, i).filter(t => t.kind === 'expense' && !catById(t.category_id)), t => t.amount));
   if (unc.some(Boolean)) catMonth.push({ c: { name: 'Sense categoria', color: '#94a3b8' }, v: unc });
   const maxCell = Math.max(1, ...catMonth.flatMap(r => r.v));
@@ -1531,9 +1552,9 @@ function catMonthHTML(y) {
 function budgetCardHTML(y, m) {
   const exp = monthTx(y, m).filter(t => t.kind === 'expense'), te = sum(exp, t => t.amount);
   const spentBy = new Map(); exp.forEach(t => spentBy.set(t.category_id, (spentBy.get(t.category_id) || 0) + t.amount));
-  const bRows = catsAll('expense').filter(c => !c.return_member_id && ((c.budget && !c.archived) || spentBy.get(c.id))).map(c => ({ c, spent: spentBy.get(c.id) || 0, budget: c.archived ? 0 : Number(c.budget) || 0 }))
+  const bRows = catsAll('expense', y).filter(c => !c.return_member_id && ((c.budget && !c.archived) || spentBy.get(c.id))).map(c => ({ c, spent: spentBy.get(c.id) || 0, budget: c.archived ? 0 : Number(c.budget) || 0 }))
     .sort((a, b) => b.spent - a.spent || b.budget - a.budget);
-  const totBudget = sum(catsOf('expense'), c => c.budget);
+  const totBudget = sum(catsOf('expense', y), c => c.budget);
   return `<div class="card tap" id="budgetCard" role="button" tabindex="0" aria-label="Pressupost per categoria. Obrir el detall"><h3>Pressupost per categoria ${totBudget ? `<small>${fmt0(te)} / ${fmt0(totBudget)}</small>` : ''}</h3>
     ${bRows.length ? `<div class="budget">${bRows.map(r => {
       const p = r.budget ? r.spent / r.budget : 0, over = r.budget && r.spent > r.budget;
@@ -1559,7 +1580,7 @@ function contribCardHTML(y, m) {
 function popBudget(y, m) {
   openPop({ title: 'Pressupost de ' + MONTHS[m], sub: String(y), render: () => {
     const exp = monthTx(y, m).filter(t => t.kind === 'expense');
-    const rows = catsAll('expense').filter(c => !c.return_member_id).map(c => {
+    const rows = catsAll('expense', y).filter(c => !c.return_member_id).map(c => {
       const l = exp.filter(t => t.category_id === c.id);
       return { c, l, spent: sum(l, t => t.amount), n: l.length, b: c.archived ? 0 : Number(c.budget) || 0 };
     });
@@ -1614,18 +1635,80 @@ function merchantKey(desc) {
 async function learnCategory(t, catId) {
   if (!catId) return '';
   const key = merchantKey(t.description); if (!key) return '';
-  const cur = matchRule(t.description, t.kind);
+  const cur = matchRule(t.description, t.kind, yearOfDate(t.date));
   if (!(cur && cur.category_id === catId)) {
     const { data, error } = await sb.from('rules').insert({ pattern: key, category_id: catId }).select().single();
     if (error || !data) { console.warn(error); return ''; }
     S.rules.push(data);
   }
-  const others = S.tx.map(rawOf).filter(x => x.id !== t.id && !catById(x.category_id) && x.kind === t.kind && norm(x.description).includes(key));
+  const others = S.tx.map(rawOf).filter(x => x.id !== t.id && !catById(x.category_id) && x.kind === t.kind && inSet(catById(catId), yearOfDate(x.date)) && norm(x.description).includes(key));
   if (others.length) {
     const { error } = await sb.from('transactions').update({ category_id: catId }).in('id', others.map(x => x.id));
     if (!error) others.forEach(x => { x.category_id = catId; S.tx[S.tx.findIndex(y => y.id === x.id)] = derive(x); });
   }
   return `${key} → ${catName(catId)}${others.length ? ` (i ${others.length} més)` : ''}`;
+}
+
+/* ---------- categories noves en començar l'any ---------- */
+function askNewYear() {
+  const Y = new Date().getFullYear();
+  if (!S.cats.length || ownSet(Y) || setYears().some(v => v > Y) || new Date().getMonth() > 1) return;
+  let seen = false; try { seen = !!localStorage.getItem('cats-ny-' + Y); } catch (e) { /* sense emmagatzematge */ }
+  if (!seen) setTimeout(() => popNewYear(Y, true), 700);
+}
+function popNewYear(Y, auto = false) {
+  const from = setOf(Y), next = setYears().find(v => v > Y), nTx = S.tx.filter(t => t.date >= `${Y}-01-01` && (!next || t.date < `${next}-01-01`)).length;
+  const mark = () => { try { localStorage.setItem('cats-ny-' + Y, '1'); } catch (e) { /* res */ } };
+  openPop({ title: `Categories de ${Y}`, sub: `a partir de l'1 de gener de ${Y}`, wide: false, render: () => `
+    <p class="muted s13" style="margin-top:0">${auto ? `Comença el ${Y}. ` : ''}Tria quines categories vols continuar fent servir. Després les podràs reanomenar, canviar-ne el pressupost i afegir-ne de noves. <b>Els anys anteriors es queden amb les seves categories</b> i no canvien.</p>
+    ${['expense', 'income'].map(k => `<h4>${k === 'expense' ? 'Despeses' : 'Ingressos'} <small class="muted">(${setName(from)})</small></h4>
+      <div class="nyl">${catsOf(k, from).map(c => `<label class="check"><input type="checkbox" data-ny="${c.id}" checked><span class="dot" style="background:${c.color}"></span><span class="nyn">${esc(c.name)}</span>${k === 'expense' && Number(c.budget) ? `<span class="muted s13">${fmt0(c.budget)}/mes</span>` : ''}</label>`).join('')}</div>
+      <label class="nyadd">Noves categories de ${k === 'expense' ? 'despesa' : 'ingrés'} <small class="muted">(una per línia)</small><textarea rows="2" data-nynew="${k}" placeholder="${k === 'expense' ? 'p. ex. Gimnàs' : 'p. ex. Lloguer cobrat'}"></textarea></label>`).join('')}
+    ${nTx ? `<p class="muted s13">Els ${nTx} moviments que ja tens del ${Y} passen a la categoria nova del mateix nom (o queden sense categoria).</p>` : ''}
+    <div class="actions" style="margin-top:16px"><button class="btn ghost" id="nyLater">${auto ? 'Ara no' : 'Cancel·lar'}</button><span class="sp"></span><button class="btn primary" id="nyGo">Crear les categories de ${Y}</button></div>`,
+    after: root => {
+      $('#nyLater', root).onclick = () => { mark(); closePop(); };
+      $('#nyGo', root).onclick = async e => {
+        const ids = $$('[data-ny]', root).filter(x => x.checked).map(x => Number(x.dataset.ny));
+        const extra = $$('[data-nynew]', root).flatMap(x => x.value.split('\n').map(v => v.trim()).filter(Boolean).map(name => ({ name, kind: x.dataset.nynew })));
+        if (!ids.length && !extra.length) return toast('Tria o escriu almenys una categoria');
+        e.target.disabled = true; e.target.textContent = 'Creant…';
+        try { await makeYearSet(Y, ids, extra); } catch (err) { e.target.disabled = false; e.target.textContent = `Crear les categories de ${Y}`; return fail(err); }
+        mark(); closePop(); S.year = Y; fillYears(); toast(`Categories de ${Y} creades`);
+        if (current() !== 'config') location.hash = '#/config'; else route();
+        setTimeout(() => { const b = $('[data-open="catE"]'); if (b) b.click(); }, 120);
+      };
+    } });
+}
+// copia les categories triades al nou any i hi passa els moviments d'aquell any
+async function makeYearSet(Y, ids, extra = []) {
+  const from = setOf(Y), next = setYears().find(v => v > Y);
+  const prev = S.cats.filter(c => (c.year || 0) === from);
+  const palette = ['#60a5fa', '#34d399', '#f59e0b', '#f472b6', '#a78bfa', '#fb7185', '#22d3ee', '#facc15'];
+  const rows = prev.filter(c => ids.includes(c.id)).map(({ id, ...c }) => ({ ...c, year: Y, archived: false }))
+    .concat(extra.map((x, i) => ({ name: x.name, kind: x.kind, color: palette[i % 8], sort: 200 + i, year: Y })));
+  const { data: made, error } = await sb.from('categories').insert(rows).select();
+  if (error) throw error;
+  for (const c of prev) {
+    const n = made.find(x => x.kind === c.kind && norm(x.name).trim() === norm(c.name).trim());
+    if (!S.tx.some(t => rawOf(t).category_id === c.id && t.date >= `${Y}-01-01` && (!next || t.date < `${next}-01-01`))) continue;
+    let q = sb.from('transactions').update({ category_id: n ? n.id : null }).eq('category_id', c.id).gte('date', `${Y}-01-01`);
+    if (next) q = q.lt('date', `${next}-01-01`);
+    const { error: e2 } = await q; if (e2) throw e2;
+  }
+  await loadAll();
+}
+// desfà les categories pròpies d'un any: els moviments tornen a les del mateix nom de l'any anterior
+async function dropYearSet(Y) {
+  const prevY = setOf(Y - 1), mine = S.cats.filter(c => (c.year || 0) === Y);
+  if (!confirm(`Esborrar les categories de ${setName(Y)} i tornar a fer servir les de ${setName(prevY)}?\nEls moviments passaran a la categoria del mateix nom (o quedaran sense categoria).`)) return;
+  for (const c of mine) {
+    const pc = S.cats.find(x => (x.year || 0) === prevY && x.kind === c.kind && norm(x.name).trim() === norm(c.name).trim());
+    if (S.tx.some(t => rawOf(t).category_id === c.id)) { const { error } = await sb.from('transactions').update({ category_id: pc ? pc.id : null }).eq('category_id', c.id); if (error) throw error; }
+    if (pc && S.rules.some(r => r.category_id === c.id)) { const { error } = await sb.from('rules').update({ category_id: pc.id }).eq('category_id', c.id); if (error) throw error; }
+  }
+  const { error } = await sb.from('categories').delete().in('id', mine.map(c => c.id)); if (error) throw error;
+  await loadAll(); fillYears(); toast(`Ara el ${Y} fa servir les categories de ${setName(prevY)}`); route();
 }
 
 /* ---------- TOTS ELS MOVIMENTS ---------- */
@@ -1738,12 +1821,14 @@ function viewMoves() {
 
 /* ---------- TRANSACTION DIALOG ---------- */
 let editing = null, dKind = 'expense';
+const txYear = () => yearOfDate($('#txDate').value);
 function setKind(k) {
   dKind = k;
   $$('#txKind button').forEach(b => b.classList.toggle('on', b.dataset.k === k)); $('#txForm').dataset.kind = k;
-  const cur = $('#txCat').value;
-  $('#txCat').innerHTML = catsOf(k).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('') + '<option value="">Sense categoria</option>';
+  const cur = $('#txCat').value, curC = catById(Number(cur)), y = txYear();
+  $('#txCat').innerHTML = catsOf(k, y).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('') + '<option value="">Sense categoria</option>';
   if ([...$('#txCat').options].some(o => o.value === cur)) $('#txCat').value = cur;
+  else { const m = curC && curC.kind === k && sameIn(curC, y); if (m) $('#txCat').value = m.id; }
   $('#txMemberLbl').textContent = k === 'income' ? 'Qui ho aporta' : 'Qui ho ha pagat';
   syncTripRow();
 }
@@ -1757,14 +1842,15 @@ function openTx(t, kind) {
   t = rawOf(t);
   editing = t || null;
   $('#txTitle').textContent = t ? 'Editar moviment' : 'Nou moviment';
+  $('#txDate').value = t ? t.date : todayISO();
   setKind(t ? t.kind : (kind || (current() === 'ingressos' ? 'income' : 'expense')));
   $('#txMember').innerHTML = '<option value="">Comunes (dels dos)</option>' + S.members.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
   $('#txDate').value = t ? t.date : todayISO();
   $('#txAmount').value = t ? String(t.amount).replace('.', ',') : '';
   $('#txDesc').value = t?.description || '';
   $('#txNotes').value = t?.notes || '';
-  if (t && catById(t.category_id)?.archived) $('#txCat').insertAdjacentHTML('afterbegin', archSel(t.category_id));
-  $('#txCat').value = t ? (t.category_id ?? '') : (catsOf(dKind)[0]?.id ?? '');
+  if (t) $('#txCat').insertAdjacentHTML('afterbegin', archSel(t.category_id, txYear()));
+  $('#txCat').value = t ? (t.category_id ?? '') : (catsOf(dKind, txYear())[0]?.id ?? '');
   $('#txMember').value = t ? (t.member_id ?? '') : (dKind === 'income' && S.me ? S.me.id : '');
   $('#txFixed').checked = t ? t.is_fixed : !!catById(Number($('#txCat').value))?.is_fixed;
   fillTripSel(t?.trip_id ?? ''); syncTripRow();
@@ -1772,7 +1858,8 @@ function openTx(t, kind) {
   $('#txDialog').showModal(); lockBg(true);
   if (!t) $('#txAmount').focus();
 }
-$$('#txKind button').forEach(b => b.onclick = () => { setKind(b.dataset.k); if (!editing) { $('#txCat').value = catsOf(dKind)[0]?.id ?? ''; $('#txFixed').checked = !!catById(Number($('#txCat').value))?.is_fixed; } });
+$$('#txKind button').forEach(b => b.onclick = () => { setKind(b.dataset.k); if (!editing) { $('#txCat').value = catsOf(dKind, txYear())[0]?.id ?? ''; $('#txFixed').checked = !!catById(Number($('#txCat').value))?.is_fixed; } });
+$('#txDate').addEventListener('change', () => setKind(dKind));
 $('#txCat').onchange = () => { if (!editing) $('#txFixed').checked = !!catById(Number($('#txCat').value))?.is_fixed; syncTripRow(); };
 $('#txTrip').onchange = async () => {
   if ($('#txTrip').value !== '__new') return;
@@ -1817,10 +1904,17 @@ $('#txDelete').onclick = async () => {
 
 /* ---------- IMPORT ---------- */
 let IMP = null;
-function matchRule(desc, kind) {
+// la regla apunta a una categoria; si és d'un altre any, fa servir la del mateix nom de l'any del moviment
+function matchRule(desc, kind, y = S.year) {
   const d = norm(desc);
-  return [...S.rules].sort((a, b) => norm(b.pattern).length - norm(a.pattern).length)
-    .find(r => r.pattern && d.includes(norm(r.pattern)) && !catById(r.category_id)?.archived && (!kind || catById(r.category_id)?.kind === kind));
+  const list = [...S.rules].sort((a, b) => norm(b.pattern).length - norm(a.pattern).length || inSet(catById(b.category_id), y) - inSet(catById(a.category_id), y));
+  for (const r of list) {
+    if (!r.pattern || !d.includes(norm(r.pattern))) continue;
+    const c = catById(r.category_id); if (!c || (kind && c.kind !== kind)) continue;
+    const m = c.archived && inSet(c, y) ? null : sameIn(c, y);
+    if (m && !m.archived) return { ...r, category_id: m.id };
+  }
+  return null;
 }
 function guessCols(header) {
   const h = header.map(x => norm(x).replace(/\s+/g, ' ').trim());
@@ -1916,10 +2010,10 @@ function buildPreview() {
     const n = (seen.get(base) || 0) + 1; seen.set(base, n);
     const hash = base + '|' + n;
     const kind = a < 0 ? 'expense' : 'income';
-    const rule = matchRule(desc, kind);
+    const rule = matchRule(desc, kind, yearOfDate(date));
     let cat = rule && catById(rule.category_id)?.kind === kind ? rule.category_id : null;
     const member = rule?.member_id ?? null;
-    if (!cat && kind === 'income' && member) cat = defInc?.id;
+    if (!cat && kind === 'income' && member) cat = sameIn(defInc, yearOfDate(date))?.id;
     IMP.rows.push({ date, amount: Math.abs(a), signedAmt: a, kind, description: desc, saldo: isFinite(saldo) ? saldo : null, hash,
       category_id: cat ?? null, member_id: member, dup: existing.has(hash), include: !existing.has(hash) });
   }
@@ -1937,7 +2031,7 @@ function buildPreview() {
     if (first.saldo != null) opening = { date: first.date, value: Math.round((first.saldo - first.signedAmt) * 100) / 100 };
   }
   IMP.opening = opening;
-  const optCats = (kind, sel) => archSel(sel) + catsOf(kind).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + `<option value="" ${sel == null ? 'selected' : ''}>Sense categoria</option>`;
+  const optCats = (kind, sel, y) => archSel(sel, y) + catsOf(kind, y).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + `<option value="" ${sel == null ? 'selected' : ''}>Sense categoria</option>`;
   const optMem = sel => '<option value="">—</option>' + S.members.map(m => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
   $('#impPrev').innerHTML = `
   <div class="card" style="margin-top:16px"><h3>2. Revisa i classifica ${rows.length - nNew ? `<small>${rows.length - nNew} ja importats</small>` : ''}</h3>
@@ -1947,7 +2041,7 @@ function buildPreview() {
     ${rows.map((r, i) => `<tr class="${r.dup ? 'dup' : ''}"><td><input type="checkbox" data-i="${i}" class="inc" ${r.include ? 'checked' : ''} ${r.dup ? 'disabled' : ''}></td>
       <td class="num">${fmtDate(r.date)}</td><td class="desc" title="${esc(r.description)}">${esc(r.description)}${r.dup ? ' <span class="tag">ja importat</span>' : ''}</td>
       <td class="r ${r.kind === 'income' ? 'pos' : ''}">${r.kind === 'income' ? '+' : '−'}${fmt(r.amount)}</td>
-      <td><select data-i="${i}" class="ic">${optCats(r.kind, r.category_id)}</select></td>
+      <td><select data-i="${i}" class="ic">${optCats(r.kind, r.category_id, yearOfDate(r.date))}</select></td>
       <td><select data-i="${i}" class="im">${optMem(r.member_id)}</select></td></tr>`).join('')}
     </tbody></table></div>
     <div class="actions" style="margin-top:14px"><span class="sp"></span><button class="btn primary" id="doImp" ${nNew ? '' : 'disabled'}>Importar ${nNew} moviments</button></div>
@@ -2034,7 +2128,7 @@ function bindCatEditor(root, kind, redraw) {
   const add = async () => {
     const name = $('#newCat', root).value.trim(); if (!name) return;
     const palette = ['#60a5fa', '#34d399', '#f59e0b', '#f472b6', '#a78bfa', '#fb7185', '#22d3ee', '#facc15'];
-    const { data, error } = await sb.from('categories').insert({ name, kind, color: palette[catsOf(kind).length % 8], sort: 100 + catsOf(kind).length }).select().single();
+    const { data, error } = await sb.from('categories').insert({ name, kind, color: palette[catsOf(kind).length % 8], sort: 100 + catsOf(kind).length, year: setOf(S.year) }).select().single();
     if (error) return fail(error);
     S.cats.push(data); redraw(); toast('Categoria afegida');
   };
@@ -2082,10 +2176,10 @@ function rulesListHTML() {
   }
   const groups = new Map();
   S.rules.forEach(r => { const k = catById(r.category_id) ? r.category_id : 0; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
-  const order = [...catsAll('expense'), ...catsAll('income')].map(c => c.id).filter(id => groups.has(id)).concat(groups.has(0) ? [0] : []);
+  const order = [...S.cats].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'expense' ? -1 : 1) || inSet(b) - inSet(a) || (b.year || 0) - (a.year || 0) || a.sort - b.sort).map(c => c.id).filter(id => groups.has(id)).concat(groups.has(0) ? [0] : []);
   return order.map(id => {
     const list = groups.get(id).sort((a, b) => a.pattern.localeCompare(b.pattern));
-    return `<details class="rgroup" data-g="${id}" ${list.some(r => r.id === S.ruleEdit) ? 'open' : ''}><summary><span class="pill"><span class="dot" style="background:${id ? catColor(id) : '#94a3b8'}"></span>${esc(id ? catName(id) : 'Sense categoria')}</span><span class="muted">${list.length}</span></summary>
+    return `<details class="rgroup" data-g="${id}" ${list.some(r => r.id === S.ruleEdit) ? 'open' : ''}><summary><span class="pill"><span class="dot" style="background:${id ? catColor(id) : '#94a3b8'}"></span>${esc(id ? catLabel(id) : 'Sense categoria')}</span><span class="muted">${list.length}</span></summary>
       ${list.map(r => ruleRowHTML(r, false)).join('')}</details>`;
   }).join('');
 }
@@ -2122,7 +2216,7 @@ function bindRulesEditor(root, redraw) {
   $('#reapply', root).onclick = async () => {
     const changes = [];
     S.tx.map(rawOf).filter(t => t.source === 'import').forEach(t => {
-      const r = matchRule(t.description, t.kind); if (!r) return;
+      const r = matchRule(t.description, t.kind, yearOfDate(t.date)); if (!r) return;
       const upd = {};
       if (catById(r.category_id)?.kind === t.kind && r.category_id !== t.category_id) upd.category_id = r.category_id;
       if (r.member_id && r.member_id !== t.member_id) upd.member_id = r.member_id;
@@ -2158,6 +2252,11 @@ function viewConfig() {
   </div>
   <div class="grid cols2e">
     <div class="grid" style="gap:16px;align-content:start">
+      <div class="card ycard"><h3>Categories de ${S.year} <small>${setName(S.year)}</small></h3>
+        <p class="muted s13" style="margin:-8px 0 12px">${ownSet(S.year) ? `Des de l'1 de gener de ${S.year} fas servir aquestes categories. Els anys anteriors conserven les seves.` : `El ${S.year} fa servir les categories que tens ${setOf(S.year) < S.year ? `des del ${setOf(S.year)}` : 'des del principi'}. Pots fer-ne de noves només per a aquest any i els següents.`}</p>
+        <div class="actions">${!ownSet(S.year) ? `<button class="btn ${S.year === new Date().getFullYear() && !ownSet(S.year + 1) ? '' : 'primary'}" id="ySetNew">Fer categories noves per a ${S.year}</button>` : ''}
+          ${S.year === new Date().getFullYear() && !ownSet(S.year + 1) ? `<button class="btn primary" id="ySetNext">Preparar les de ${S.year + 1}</button>` : ''}
+          ${ownSet(S.year) && S.year > setYears()[0] ? `<button class="btn ghost sm danger" id="ySetDel">Tornar a les d'abans</button>` : ''}</div></div>
       <div class="card"><h3>Categories de despesa <small>${eC.length}</small></h3>
         ${totB ? `<p class="muted" style="font-size:13px;margin:-8px 0 12px">Pressupost total: ${fmt0(totB)} al mes</p>` : ''}
         ${chipsHTML(eC)}<div class="actions" style="margin-top:16px"><button class="btn" data-open="catE">Editar categories de despesa</button></div></div>
@@ -2185,11 +2284,14 @@ function viewConfig() {
 
   // pop-ups
   const opens = {
-    catE: () => openPop({ title: 'Categories de despesa', render: () => catEditorHTML('expense'), after: (r, d) => bindCatEditor(r, 'expense', d), onClose: route, wide: false }),
-    catI: () => openPop({ title: "Categories d'ingrés", render: () => catEditorHTML('income'), after: (r, d) => bindCatEditor(r, 'income', d), onClose: route, wide: false }),
+    catE: () => openPop({ title: 'Categories de despesa', sub: setName(S.year), render: () => catEditorHTML('expense'), after: (r, d) => bindCatEditor(r, 'expense', d), onClose: route, wide: false }),
+    catI: () => openPop({ title: "Categories d'ingrés", sub: setName(S.year), render: () => catEditorHTML('income'), after: (r, d) => bindCatEditor(r, 'income', d), onClose: route, wide: false }),
     rules: () => openPop({ title: "Regles d'importació", render: rulesEditorHTML, after: bindRulesEditor, onClose: route }),
   };
   $$('[data-open]').forEach(b => b.onclick = opens[b.dataset.open]);
+  if ($('#ySetNew')) $('#ySetNew').onclick = () => popNewYear(S.year);
+  if ($('#ySetNext')) $('#ySetNext').onclick = () => popNewYear(S.year + 1);
+  if ($('#ySetDel')) $('#ySetDel').onclick = () => dropYearSet(S.year).catch(fail);
   // members
   $$('[data-mem]').forEach(row => {
     const id = Number(row.dataset.mem);

@@ -910,3 +910,11 @@ label.tp-row { flex-direction: row; align-items: center; gap: 12px; padding: 10p
 .carch .carow .pill { flex: 1; min-width: 0; }
 .cfg-row .ai { display: none; }
 @media (max-width: 899px) { .cfg-row .al { display: none; } .cfg-row .ai { display: block; } .cfg-row .cbtns { gap: 0; } }
+
+/* ---- categories per any ---- */
+.nyl { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 12px; margin-bottom: 10px; }
+.nyl .check { display: flex; align-items: center; gap: 8px; padding: 6px 0; min-width: 0; }
+.nyl .nyn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nyadd { margin: 4px 0 14px; font-size: 13px; }
+.nyadd textarea { width: 100%; }
+.ycard .actions { flex-wrap: wrap; gap: 8px; }
